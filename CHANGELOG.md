@@ -2,6 +2,22 @@
 
 All notable changes to **HOLY FPV** are documented in this file.
 
+## [3.0.0] — 2027-01-02
+
+### Added
+- **Expanded 84×52×22m Mega-Factory Interior (`bando_factory_hall.glb`):** Material-merged industrial hall (20,008 tris, only 7 surfaces / 7 draw calls) featuring a 38m safety-yellow double-girder gantry bridge crane with operator cab and hanging steel hook, twin 15m riveted horizontal boiler/turbine vessels, 3 curved flyable overhead steel pipe arches, two-tier steel mezzanines with industrial staircases, a 14m high catwalk bridge, concrete rubble freestyle kicker ramp, electrical switchgear, 16 hanging high-bay lamps, exterior West loading dock canopy, and 3-bay 22m sawtooth roof trusses with two unobstructed collapsed dive skylights.
+- **360° Valley & Distant Industrial Horizon Ring (`bando_horizon_ring.glb`):** Surrounds the 260×260m Bando yard with layered valley foothills, slate mountain ridges, cooling towers, smokestacks, refinery blocks, and high-voltage transmission pylons (2,356 tris, 3 merged surfaces, shadowless).
+- **Physical Cloud Sky Shader (`realistic_sky.gdshader`):** Custom Rayleigh/Mie atmospheric scattering, curved planetary volumetric cloud dome, warm golden silver-lining rim light, starry night sky, and procedural-maria luminous moon across both BandoFactory and StadiumArena.
+- **Raycast-Occluded Optical Sun Lens Glare:** 30 Hz zero-allocation physics raycast from the FPV camera toward the active sun drives wide-angle solar bloom, horizontal anamorphic lens streak, and internal lens ghost in `fpv_lens.gdshader` (smoothly occluded behind concrete walls/roofs, zero glare in `Clean` or `Night Neon`).
+- **Cheeseman-Bennett Ground Effect & Sheltered 3D Wind (`HolyFpv.Core`):** Pure-C# `GroundEffectModel` (up to `+16%` rotor cushion lift within `1.5m`, attitude-weighted) and `WindModel` (`Calm` / `LightBreeze` / `Gusty` presets with altitude shear and `90%` indoor shelter attenuation under the Mega-Factory roof).
+- **AMD FSR 1.0 Render Scale & Compact 2-Column v3 Settings UI:** Live `Native 100%` / `FSR 80%` / `FSR 67%` 3D scaling controls plus Wind Preset selector integrated into a zero-scroll 2-column 1280×720 BMW M Settings panel.
+
+### Performance & Quality
+- **Deep Draw-Call & Engine Optimization (`-35%` Draw Calls vs v2.0.0):** Enabled Godot 4.8 project-wide Occlusion Culling (`4` concrete-embedded `BoxOccluder3D`s), smart distance/shadow LOD culling across small yard props, gates, and perimeter trees (`290` draw calls on `High` vs `445` in v2.0.0), zero-allocation cached physics raycasts in `DroneRig`, batched `ReadOnlySpan<Vector2>` DSP audio pushing in `PropAudioEngine` (`>99.8%` fewer managed-to-native calls), and non-overlapping `ReflectionProbe` / `OmniLight3D` / `Sky` cubemap tuning (`5.60 ms` GPU on Medium, `7.82 ms` GPU on High Native, `6.79 ms` GPU on High FSR 80% on Radeon Vega 8).
+- **Expanded Verification Suite:** **182 xUnit core tests** (`+5` ground effect & wind tests), `MapClearanceVerify`, and **13 headless Godot simulation checks** (`verify.ps1`).
+
+---
+
 ## [2.0.0] — 2027-01-01
 
 ### Added

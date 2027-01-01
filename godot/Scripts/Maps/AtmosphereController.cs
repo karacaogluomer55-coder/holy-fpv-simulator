@@ -372,15 +372,15 @@ public partial class AtmosphereController : Node
                     env.FogLightEnergy = 0.72f;
                     env.FogSunScatter = 0.35f;
                     env.FogDensity = 0.0014f;
-                    env.FogSkyAffect = 0.32f;
+                    env.FogSkyAffect = 0.16f;
 
                     env.VolumetricFogDensity = 0.0065f;
                     env.VolumetricFogAlbedo = new Color(0.96f, 0.82f, 0.66f);
                     env.VolumetricFogEmission = new Color(0.12f, 0.07f, 0.04f);
                     env.VolumetricFogEmissionEnergy = 0.12f;
                     env.VolumetricFogAnisotropy = 0.62f;
-                    env.VolumetricFogLength = 150f;
-                    env.VolumetricFogSkyAffect = 0.22f;
+                    env.VolumetricFogLength = 110f;
+                    env.VolumetricFogSkyAffect = 0.10f;
                 }
 
                 break;
@@ -480,11 +480,11 @@ public partial class AtmosphereController : Node
                 skyMat.SetShaderParameter("ground_tint", new Color(0.10f, 0.11f, 0.13f));
                 skyMat.SetShaderParameter("sun_color", new Color(1.0f, 0.84f, 0.56f));
                 skyMat.SetShaderParameter("sun_energy", 1.05f);
-                skyMat.SetShaderParameter("cloud_coverage", 0.44f);
-                skyMat.SetShaderParameter("cloud_density", 0.86f);
+                skyMat.SetShaderParameter("cloud_coverage", 0.50f);
+                skyMat.SetShaderParameter("cloud_density", 0.92f);
                 skyMat.SetShaderParameter("cloud_speed", 0.012f);
-                skyMat.SetShaderParameter("cloud_lit_color", new Color(1.0f, 0.82f, 0.60f));
-                skyMat.SetShaderParameter("cloud_shadow_color", new Color(0.28f, 0.30f, 0.40f));
+                skyMat.SetShaderParameter("cloud_lit_color", new Color(1.0f, 0.84f, 0.60f));
+                skyMat.SetShaderParameter("cloud_shadow_color", new Color(0.26f, 0.28f, 0.42f));
                 skyMat.SetShaderParameter("star_intensity", 0.0f);
                 skyMat.SetShaderParameter("moon_intensity", 0.0f);
                 break;
@@ -578,12 +578,12 @@ public partial class AtmosphereController : Node
                 renderScale = 1.0f;
                 break;
 
-            default: // High (Forward+ Default Showcase — tuned for 60+ FPS on Vega 8 iGPU)
+            default: // High (Forward+ Default Showcase — tuned for 75+ FPS on Vega 8 iGPU)
                 shadows = true;
                 shadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
                 glow = true;
                 ssr = true;
-                ssrSteps = 20;
+                ssrSteps = 12;
                 ssao = true;
                 ssaoRadius = 1.00f;
                 ssaoIntensity = 1.45f;

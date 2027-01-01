@@ -41,8 +41,8 @@ public partial class DroneRig : RigidBody3D
     private const float DefaultRestitution = 0.22f;
     private const float DefaultFriction = 0.65f;
 
-    private const int VtxRaycastTickInterval = 4; // ~60 Hz at 240 Hz physics
-    private const int GroundRaycastTickInterval = 4; // ~60 Hz at 240 Hz physics
+    private const int VtxRaycastTickInterval = 8; // ~30 Hz at 240 Hz physics
+    private const int GroundRaycastTickInterval = 6; // ~40 Hz at 240 Hz physics
     private const int ShelterRaycastTickInterval = 16; // ~15 Hz at 240 Hz physics
     private const int VtxMaxOccluders = 4;
     private const float VtxOccluderStepPastM = 0.85f;
