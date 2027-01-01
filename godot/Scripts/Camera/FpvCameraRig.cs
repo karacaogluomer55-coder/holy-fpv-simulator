@@ -43,6 +43,8 @@ public partial class FpvCameraRig : Node3D
     private float _uptiltDeg = 25f;
     private float _fovDeg = 115f;
     private bool _fisheyeEnabled = true;
+    private bool _sunGlareEnabled = true;
+    private bool _analogGoggleMaskEnabled = true;
     private bool _overlaySuppressed;
 
     private Camera3D? _camera;
@@ -65,7 +67,6 @@ public partial class FpvCameraRig : Node3D
     private bool _sunUnobstructed;
     private float _sunVisibility;
     private float _currentSunGlareStrength;
-    private Vector2 _currentSunScreenUv = new(0.5f, 0.5f);
 
     public CameraViewMode ViewMode
     {
@@ -131,6 +132,27 @@ public partial class FpvCameraRig : Node3D
             SyncVideoUniforms();
             UpdateLensOverlayVisibility();
         }
+    }
+
+    public bool SunGlareEnabled
+    {
+        get => _sunGlareEnabled;
+        set
+        {
+            _sunGlareEnabled = value;
+            if (!_sunGlareEnabled)
+            {
+                ClearSunLensGlare();
+            }
+
+            UpdateLensOverlayVisibility();
+        }
+    }
+
+    public bool AnalogGoggleMaskEnabled
+    {
+        get => _analogGoggleMaskEnabled;
+        set => _analogGoggleMaskEnabled = value;
     }
 
     /// <summary>
@@ -384,7 +406,7 @@ public partial class FpvCameraRig : Node3D
 
     private void UpdateSunLensGlare(DroneRig drone, float dt)
     {
-        if (_lensMaterial is null || _camera is null || _overlaySuppressed || _videoMode == VideoFeedMode.Clean)
+        if (!_sunGlareEnabled || _lensMaterial is null || _camera is null || _overlaySuppressed || _videoMode == VideoFeedMode.Clean)
         {
             ClearSunLensGlare();
             return;
@@ -438,9 +460,16 @@ public partial class FpvCameraRig : Node3D
             vpSize = new Vector2(1280f, 720f);
         }
 
-        Vector2 screenPx = _camera.UnprojectPosition(camPos + (sunDir * 100f));
+        Vector3 sunWorldPoint = camPos + (sunDir * 100f);
+        if (_camera.IsPositionBehind(sunWorldPoint))
+        {
+            _currentSunGlareStrength = 0f;
+            _lensMaterial.SetShaderParameter("sun_glare_strength", 0f);
+            return;
+        }
+
+        Vector2 screenPx = _camera.UnprojectPosition(sunWorldPoint);
         Vector2 sunUv = new(screenPx.X / vpSize.X, screenPx.Y / vpSize.Y);
-        _currentSunScreenUv = sunUv;
 
         // Smooth edge rolloff so flare enters/exits naturally near viewport borders
         float edgeDist = MathF.Max(MathF.Abs(sunUv.X - 0.5f), MathF.Abs(sunUv.Y - 0.5f));
@@ -467,6 +496,7 @@ public partial class FpvCameraRig : Node3D
             return false;
         }
 
+        bool excludeChanged = false;
         _sunExcludeArray ??= new global::Godot.Collections.Array<Rid>();
         Rid droneRid = drone.GetRid();
         if (droneRid.IsValid)
@@ -474,24 +504,33 @@ public partial class FpvCameraRig : Node3D
             if (_sunExcludeArray.Count == 0)
             {
                 _sunExcludeArray.Add(droneRid);
+                excludeChanged = true;
             }
             else if (_sunExcludeArray[0] != droneRid)
             {
                 _sunExcludeArray[0] = droneRid;
+                excludeChanged = true;
             }
         }
 
-        _sunRayQuery ??= new PhysicsRayQueryParameters3D
+        if (_sunRayQuery is null)
         {
-            CollisionMask = 1,
-            CollideWithBodies = true,
-            CollideWithAreas = false,
-            HitFromInside = false,
-        };
+            _sunRayQuery = new PhysicsRayQueryParameters3D
+            {
+                CollisionMask = 1,
+                CollideWithBodies = true,
+                CollideWithAreas = false,
+                HitFromInside = false,
+                Exclude = _sunExcludeArray,
+            };
+        }
+        else if (excludeChanged)
+        {
+            _sunRayQuery.Exclude = _sunExcludeArray;
+        }
 
         _sunRayQuery.From = camPos;
         _sunRayQuery.To = camPos + (sunDir * SunOcclusionRayDistanceM);
-        _sunRayQuery.Exclude = _sunExcludeArray;
 
         global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(_sunRayQuery);
         return hit.Count == 0;

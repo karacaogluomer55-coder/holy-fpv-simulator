@@ -691,19 +691,10 @@ public partial class AtmosphereController : Node
                 viewport.FsrSharpness = 0.35f;
                 break;
 
-            default: // Native100
-                if (qualityFallbackScale < 0.99f)
-                {
-                    viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
-                    viewport.Scaling3DScale = qualityFallbackScale;
-                    viewport.FsrSharpness = 0.35f;
-                }
-                else
-                {
-                    viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
-                    viewport.Scaling3DScale = 1.0f;
-                }
-
+            default: // Native100 — honor explicit 100% native resolution across all quality tiers
+                _ = qualityFallbackScale;
+                viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
+                viewport.Scaling3DScale = 1.0f;
                 break;
         }
     }

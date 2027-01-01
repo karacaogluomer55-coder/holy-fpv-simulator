@@ -4,7 +4,7 @@ using Godot;
 namespace HolyFpv.Godot.UI;
 
 /// <summary>
-/// Paused flight modal overlay with translucent dark scrim over frozen 3D viewport.
+/// Spacious BMW M Motorsport paused flight modal overlay over the frozen 3D viewport.
 /// </summary>
 public partial class PauseMenu : Control
 {
@@ -59,7 +59,7 @@ public partial class PauseMenu : Control
 
         var cardWrapper = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(420f, 0f),
+            CustomMinimumSize = new Vector2(460f, 0f),
         };
         cardWrapper.AddThemeConstantOverride("separation", 0);
         center.AddChild(cardWrapper);
@@ -69,39 +69,56 @@ public partial class PauseMenu : Control
         var card = new PanelContainer();
         card.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 22));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 28, 26));
         cardWrapper.AddChild(card);
 
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 10);
+        col.AddThemeConstantOverride("separation", 12);
         card.AddChild(col);
 
-        col.AddChild(BmwMotorsportStyle.CreateHeadingLabel("FLIGHT PAUSED", 24, BmwMotorsportStyle.InkWhite));
-        _modeSubtitle = BmwMotorsportStyle.CreateHeadingLabel("FREESTYLE — BANDO FACTORY", 11, BmwMotorsportStyle.BodyText);
-        col.AddChild(_modeSubtitle);
+        var headerBox = new VBoxContainer();
+        headerBox.AddThemeConstantOverride("separation", 4);
+        col.AddChild(headerBox);
+
+        headerBox.AddChild(BmwMotorsportStyle.CreateHeadingLabel("FLIGHT PAUSED", 26, BmwMotorsportStyle.InkWhite));
+        _modeSubtitle = BmwMotorsportStyle.CreateHeadingLabel("FREESTYLE — BANDO MEGA-FACTORY", 13, BmwMotorsportStyle.BodyText);
+        headerBox.AddChild(_modeSubtitle);
+
         col.AddChild(new HSeparator());
 
-        col.AddChild(BmwMotorsportStyle.CreatePrimaryButton("RESUME FLIGHT (ESC)", () => ResumeRequested?.Invoke(), 42f));
+        Button resumeBtn = BmwMotorsportStyle.CreatePrimaryButton("RESUME FLIGHT (ESC)", () => ResumeRequested?.Invoke(), 48f);
+        resumeBtn.AddThemeFontSizeOverride("font_size", 15);
+        col.AddChild(resumeBtn);
 
-        _resetBtn = BmwMotorsportStyle.CreateSecondaryButton("RESET TO SPAWN (R)", () => ResetRequested?.Invoke(), 38f, HorizontalAlignment.Left);
+        _resetBtn = CreatePauseButton("RESET TO SPAWN (R)", () => ResetRequested?.Invoke());
         col.AddChild(_resetBtn);
 
-        _toggleGatesBtn = BmwMotorsportStyle.CreateSecondaryButton("HIDE RACE GATES (G)", () => ToggleGatesRequested?.Invoke(), 38f, HorizontalAlignment.Left);
+        _toggleGatesBtn = CreatePauseButton("HIDE RACE GATES (G)", () => ToggleGatesRequested?.Invoke());
         col.AddChild(_toggleGatesBtn);
 
-        _trackBuilderBtn = BmwMotorsportStyle.CreatePrimaryButton("RETURN TO TRACK BUILDER", () => TrackBuilderRequested?.Invoke(), 38f);
-        _trackBuilderBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 16, 8));
+        _trackBuilderBtn = BmwMotorsportStyle.CreatePrimaryButton("RETURN TO TRACK BUILDER", () => TrackBuilderRequested?.Invoke(), 42f);
+        _trackBuilderBtn.AddThemeFontSizeOverride("font_size", 14);
+        _trackBuilderBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 16, 10));
         _trackBuilderBtn.Visible = false;
         col.AddChild(_trackBuilderBtn);
 
         col.AddChild(new HSeparator());
 
-        col.AddChild(BmwMotorsportStyle.CreateSecondaryButton("GARAGE & BETAFLIGHT TUNING", () => TuningRequested?.Invoke(), 38f, HorizontalAlignment.Left));
-        col.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CONTROLLER CALIBRATION", () => CalibrationRequested?.Invoke(), 38f, HorizontalAlignment.Left));
-        col.AddChild(BmwMotorsportStyle.CreateSecondaryButton("GRAPHICS & AUDIO SETTINGS", () => SettingsRequested?.Invoke(), 38f, HorizontalAlignment.Left));
+        col.AddChild(CreatePauseButton("GARAGE & TUNING", () => TuningRequested?.Invoke()));
+        col.AddChild(CreatePauseButton("CONTROLLER CALIBRATION", () => CalibrationRequested?.Invoke()));
+        col.AddChild(CreatePauseButton("SETTINGS", () => SettingsRequested?.Invoke()));
 
         col.AddChild(new HSeparator());
 
-        col.AddChild(BmwMotorsportStyle.CreateDangerButton("MAIN MENU", () => MainMenuRequested?.Invoke(), 38f));
+        Button menuBtn = BmwMotorsportStyle.CreateDangerButton("MAIN MENU", () => MainMenuRequested?.Invoke(), 42f);
+        menuBtn.AddThemeFontSizeOverride("font_size", 14);
+        col.AddChild(menuBtn);
+    }
+
+    private static Button CreatePauseButton(string label, Action onPressed)
+    {
+        Button btn = BmwMotorsportStyle.CreateSecondaryButton(label, onPressed, 42f, HorizontalAlignment.Left);
+        btn.AddThemeFontSizeOverride("font_size", 14);
+        return btn;
     }
 }
