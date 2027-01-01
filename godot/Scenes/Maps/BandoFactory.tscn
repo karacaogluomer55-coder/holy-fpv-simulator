@@ -1,0 +1,382 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Maps/BandoMapColliders.cs" id="1_colliders"]
+[ext_resource type="Script" path="res://Scripts/Race/RaceCourseManager.cs" id="2_racemgr"]
+[ext_resource type="Shader" path="res://Assets/Shaders/yard_concrete.gdshader" id="3_yardshader"]
+[ext_resource type="PackedScene" path="res://Assets/Models/bando_factory_hall.glb" id="4_hall"]
+[ext_resource type="PackedScene" path="res://Assets/Models/bando_silo_tower.glb" id="5_silo"]
+[ext_resource type="PackedScene" path="res://Assets/Models/launchpad.glb" id="6_pad"]
+[ext_resource type="PackedScene" path="res://Assets/Models/yard_container.glb" id="7_container"]
+[ext_resource type="PackedScene" path="res://Assets/Models/yard_pipe_tunnel.glb" id="8_pipe"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_golden"]
+sky_top_color = Color(0.14, 0.27, 0.44, 1)
+sky_horizon_color = Color(0.91, 0.59, 0.34, 1)
+sky_curve = 0.14
+ground_bottom_color = Color(0.11, 0.12, 0.14, 1)
+ground_horizon_color = Color(0.56, 0.42, 0.31, 1)
+ground_curve = 0.08
+sun_angle_max = 26.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_bando"]
+sky_material = SubResource("ProceduralSkyMaterial_golden")
+
+[sub_resource type="Environment" id="Environment_bando"]
+background_mode = 2
+sky = SubResource("Sky_bando")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.8
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_exposure = 1.05
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.55
+glow_strength = 0.85
+glow_bloom = 0.12
+glow_hdr_threshold = 1.15
+fog_enabled = true
+fog_mode = 0
+fog_light_color = Color(0.86, 0.67, 0.5, 1)
+fog_light_energy = 0.7
+fog_sun_scatter = 0.25
+fog_density = 0.0014
+fog_sky_affect = 0.35
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_yard"]
+shader = ExtResource("3_yardshader")
+shader_parameter/world_size = 260.0
+shader_parameter/slab_size = 8.0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_yard"]
+size = Vector2(260, 260)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(260, 1, 260)
+
+[sub_resource type="StandardMaterial3D" id="Mat_ConcreteWall"]
+albedo_color = Color(0.38, 0.37, 0.35, 1)
+roughness = 0.92
+
+[sub_resource type="StandardMaterial3D" id="Mat_SteelPole"]
+albedo_color = Color(0.24, 0.25, 0.27, 1)
+metallic = 0.65
+roughness = 0.48
+
+[sub_resource type="StandardMaterial3D" id="Mat_LampHead"]
+albedo_color = Color(1, 0.89, 0.72, 1)
+emission_enabled = true
+emission = Color(1, 0.82, 0.54, 1)
+emission_energy_multiplier = 2.2
+
+[sub_resource type="StandardMaterial3D" id="Mat_Skyline"]
+albedo_color = Color(0.24, 0.25, 0.28, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="BoxMesh_wall_ns"]
+size = Vector3(252, 4.2, 1.0)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wall_ns"]
+size = Vector3(252, 4.2, 1.0)
+
+[sub_resource type="BoxMesh" id="BoxMesh_wall_ew"]
+size = Vector3(1.0, 4.2, 250)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wall_ew"]
+size = Vector3(1.0, 4.2, 250)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_pole"]
+top_radius = 0.16
+bottom_radius = 0.28
+height = 18.0
+radial_segments = 10
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_pole"]
+height = 18.0
+radius = 0.28
+
+[sub_resource type="BoxMesh" id="BoxMesh_pole_bar"]
+size = Vector3(2.8, 0.22, 0.32)
+
+[sub_resource type="BoxMesh" id="BoxMesh_lamp"]
+size = Vector3(2.4, 0.28, 0.18)
+
+[sub_resource type="BoxMesh" id="BoxMesh_skyline_block"]
+size = Vector3(48, 22, 26)
+
+[sub_resource type="BoxMesh" id="BoxMesh_skyline_tall"]
+size = Vector3(22, 34, 20)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_skyline_stack"]
+top_radius = 2.2
+bottom_radius = 3.6
+height = 56.0
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_skyline_tank"]
+top_radius = 12.0
+bottom_radius = 12.0
+height = 16.0
+radial_segments = 16
+
+[node name="BandoFactory" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_bando")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.532, 0.3302, -0.7798, 0, 0.9209, 0.3899, 0.8468, -0.2074, 0.4899, 0, 40, 0)
+light_color = Color(1, 0.86, 0.68, 1)
+light_energy = 2.1
+shadow_enabled = true
+shadow_bias = 0.04
+directional_shadow_mode = 1
+directional_shadow_max_distance = 180.0
+
+[node name="SkyBounceLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.53, -0.449, 0.7194, 0, 0.8483, 0.5295, -0.848, 0.2806, -0.4496, 0, 30, 0)
+light_color = Color(0.52, 0.69, 0.92, 1)
+light_energy = 0.25
+shadow_enabled = false
+
+[node name="GroundArena" type="StaticBody3D" parent="."]
+
+[node name="GroundMesh" type="MeshInstance3D" parent="GroundArena"]
+material_override = SubResource("ShaderMaterial_yard")
+mesh = SubResource("PlaneMesh_yard")
+
+[node name="GroundCollision" type="CollisionShape3D" parent="GroundArena"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("BoxShape3D_ground")
+
+[node name="StaticObstacles" type="Node3D" parent="."]
+script = ExtResource("1_colliders")
+
+[node name="BandoFactoryHall" parent="StaticObstacles" instance=ExtResource("4_hall")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -45)
+
+[node name="BandoSiloTower" parent="StaticObstacles" instance=ExtResource("5_silo")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, 0, -32)
+
+[node name="Launchpad" parent="StaticObstacles" instance=ExtResource("6_pad")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 20)
+
+[node name="YardContainer_InfieldBottom" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, 20, 0, 10)
+
+[node name="YardContainer_InfieldTop" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 20, 2.9, 10)
+
+[node name="YardContainer_InfieldSlant" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.906308, 0, 0.422618, 0, 1, 0, -0.422618, 0, 0.906308, 26, 0, -4)
+
+[node name="YardContainer_EastAlley" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.927184, 0, -0.374607, 0, 1, 0, 0.374607, 0, 0.927184, 57, 0, 18)
+
+[node name="YardContainer_SEBottom" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.743145, 0, -0.669131, 0, 1, 0, 0.669131, 0, 0.743145, 40, 0, 46)
+
+[node name="YardContainer_SETop" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.788011, 0, -0.615661, 0, 1, 0, 0.615661, 0, 0.788011, 40, 2.9, 46)
+
+[node name="YardContainer_WestPass" parent="StaticObstacles" instance=ExtResource("7_container")]
+transform = Transform3D(0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, 0.978148, -26, 0, 4)
+
+[node name="YardPipeTunnel_Infield" parent="StaticObstacles" instance=ExtResource("8_pipe")]
+transform = Transform3D(0.951057, 0, 0.309017, 0, 1, 0, -0.309017, 0, 0.951057, 16, 0, -11)
+
+[node name="YardPipeTunnel_SW" parent="StaticObstacles" instance=ExtResource("8_pipe")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, -24, 0, 26)
+
+[node name="PerimeterAndLandmarks" type="Node3D" parent="."]
+
+[node name="WallNorth" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, -125)
+
+[node name="Mesh" type="MeshInstance3D" parent="PerimeterAndLandmarks/WallNorth"]
+material_override = SubResource("Mat_ConcreteWall")
+mesh = SubResource("BoxMesh_wall_ns")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/WallNorth"]
+shape = SubResource("BoxShape3D_wall_ns")
+
+[node name="WallSouth" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 125)
+
+[node name="Mesh" type="MeshInstance3D" parent="PerimeterAndLandmarks/WallSouth"]
+material_override = SubResource("Mat_ConcreteWall")
+mesh = SubResource("BoxMesh_wall_ns")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/WallSouth"]
+shape = SubResource("BoxShape3D_wall_ns")
+
+[node name="WallWest" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -125, 2.1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="PerimeterAndLandmarks/WallWest"]
+material_override = SubResource("Mat_ConcreteWall")
+mesh = SubResource("BoxMesh_wall_ew")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/WallWest"]
+shape = SubResource("BoxShape3D_wall_ew")
+
+[node name="WallEast" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 125, 2.1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="PerimeterAndLandmarks/WallEast"]
+material_override = SubResource("Mat_ConcreteWall")
+mesh = SubResource("BoxMesh_wall_ew")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/WallEast"]
+shape = SubResource("BoxShape3D_wall_ew")
+
+[node name="LightPole_SW" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 0, 44)
+
+[node name="Shaft" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("CylinderMesh_pole")
+
+[node name="Crossbar" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("BoxMesh_pole_bar")
+
+[node name="Lamp" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, -0.22)
+material_override = SubResource("Mat_LampHead")
+mesh = SubResource("BoxMesh_lamp")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/LightPole_SW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+shape = SubResource("CylinderShape3D_pole")
+
+[node name="LightPole_NW" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -42, 0, -24)
+
+[node name="Shaft" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_NW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("CylinderMesh_pole")
+
+[node name="Crossbar" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_NW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("BoxMesh_pole_bar")
+
+[node name="Lamp" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_NW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, 0.22)
+material_override = SubResource("Mat_LampHead")
+mesh = SubResource("BoxMesh_lamp")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/LightPole_NW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+shape = SubResource("CylinderShape3D_pole")
+
+[node name="LightPole_SE" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 56, 0, 44)
+
+[node name="Shaft" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("CylinderMesh_pole")
+
+[node name="Crossbar" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("BoxMesh_pole_bar")
+
+[node name="Lamp" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_SE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, -0.22)
+material_override = SubResource("Mat_LampHead")
+mesh = SubResource("BoxMesh_lamp")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/LightPole_SE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+shape = SubResource("CylinderShape3D_pole")
+
+[node name="LightPole_Infield" type="StaticBody3D" parent="PerimeterAndLandmarks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0, 28)
+
+[node name="Shaft" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_Infield"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("CylinderMesh_pole")
+
+[node name="Crossbar" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_Infield"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, 0)
+material_override = SubResource("Mat_SteelPole")
+mesh = SubResource("BoxMesh_pole_bar")
+
+[node name="Lamp" type="MeshInstance3D" parent="PerimeterAndLandmarks/LightPole_Infield"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 17.85, -0.22)
+material_override = SubResource("Mat_LampHead")
+mesh = SubResource("BoxMesh_lamp")
+
+[node name="Collision" type="CollisionShape3D" parent="PerimeterAndLandmarks/LightPole_Infield"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 0)
+shape = SubResource("CylinderShape3D_pole")
+
+[node name="DistantSkyline" type="Node3D" parent="."]
+
+[node name="PlantNorthWest" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, -110, 11, -175)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_skyline_block")
+
+[node name="PlantNorthEast" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 105, 17, -180)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_skyline_tall")
+
+[node name="SmokestackNorth1" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 82, 28, -190)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_skyline_stack")
+
+[node name="SmokestackNorth2" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 130, 25, -165)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_skyline_stack")
+
+[node name="StorageTankEast1" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 175, 8, -40)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_skyline_tank")
+
+[node name="StorageTankEast2" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 178, 8, -8)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_skyline_tank")
+
+[node name="WarehouseWest" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -178, 11, -35)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_skyline_block")
+
+[node name="PlantSouth" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(0.984808, 0, 0.173648, 0, 1, 0, -0.173648, 0, 0.984808, -65, 17, 178)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("BoxMesh_skyline_tall")
+
+[node name="SmokestackSouth" type="MeshInstance3D" parent="DistantSkyline"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68, 28, 185)
+material_override = SubResource("Mat_Skyline")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_skyline_stack")
+
+[node name="SpawnPoint" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 20)
+
+[node name="RaceCourseManager" type="Node3D" parent="."]
+script = ExtResource("2_racemgr")
