@@ -1,0 +1,643 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using HolyFpv.Core.Input;
+using HolyFpv.Core.Physics;
+using HolyFpv.Core.Presets;
+using HolyFpv.Godot.Audio;
+using HolyFpv.Godot.Camera;
+using HolyFpv.Godot.Input;
+using NumQuat = System.Numerics.Quaternion;
+using NumVec3 = System.Numerics.Vector3;
+
+namespace HolyFpv.Godot.Simulation;
+
+/// <summary>
+/// Godot <see cref="RigidBody3D"/> quadcopter rig driving the 480 Hz substepped
+/// <see cref="QuadPhysicsStepper"/> at Godot's 240 Hz physics tick rate (2 substeps/tick),
+/// with preset hot-swapping, per-arm collision damage + sparks, prop animation,
+/// <see cref="FpvCameraRig"/>, <see cref="GodotInputBridge"/>, and <see cref="PropAudioEngine"/>.
+/// </summary>
+public partial class DroneRig : RigidBody3D
+{
+    [Signal]
+    public delegate void DroneResetEventHandler();
+
+    [Signal]
+    public delegate void ImpactOccurredEventHandler(float impulseNs, Vector3 localHitPoint);
+
+    [Signal]
+    public delegate void PresetAppliedEventHandler(string presetId);
+
+    private const string FreestyleModelPath = "res://Assets/Models/drone_freestyle_5in.glb";
+    private const string RaceModelPath = "res://Assets/Models/drone_race_5in.glb";
+    private const string CinewhoopModelPath = "res://Assets/Models/drone_cinewhoop_35in.glb";
+
+    private const float ImpactAudioCooldownSec = 0.06f;
+    private const float ImpactSparkThresholdNs = 1.5f;
+    private const float ImpactAudioThresholdNs = 0.5f;
+    private const float DefaultRestitution = 0.22f;
+    private const float DefaultFriction = 0.65f;
+
+    private static readonly string[] PropNodeNames = ["Prop_FL", "Prop_FR", "Prop_RL", "Prop_RR"];
+
+    private readonly QuadPhysicsStepper _stepper = new();
+    private readonly Node3D?[] _propNodes = new Node3D?[4];
+    private readonly Basis[] _propBaseBases = [Basis.Identity, Basis.Identity, Basis.Identity, Basis.Identity];
+    private readonly float[] _propAngles = new float[4];
+
+    private CollisionShape3D? _collisionShape;
+    private Node3D? _visualRoot;
+    private Node3D? _activeModelRoot;
+    private string? _activeModelPath;
+    private CpuParticles3D? _impactSparks;
+    private GodotInputBridge? _inputBridge;
+    private FpvCameraRig? _cameraRig;
+    private PropAudioEngine? _audioEngine;
+
+    private FlightMode _activeFlightMode = FlightMode.Acro;
+    private Transform3D _lastSpawnTransform = Transform3D.Identity;
+    private bool _hasSpawnTransform;
+    private float _lastCameraShake;
+    private float _impactCooldownSec;
+    private Vector3 _prevLinearVelocity;
+    private bool _initialized;
+
+    public QuadParameters ActivePreset { get; private set; } = DronePresetCatalog.Freestyle5In6S;
+
+    public FlightState CurrentTelemetry { get; private set; } = new();
+
+    public StickCommand CurrentStickCommand { get; private set; } = StickCommand.Neutral;
+
+    public GodotInputBridge InputBridge
+    {
+        get
+        {
+            EnsureInitialized();
+            return _inputBridge!;
+        }
+    }
+
+    public FpvCameraRig CameraRig
+    {
+        get
+        {
+            EnsureInitialized();
+            return _cameraRig!;
+        }
+    }
+
+    public PropAudioEngine AudioEngine
+    {
+        get
+        {
+            EnsureInitialized();
+            return _audioEngine!;
+        }
+    }
+
+    public QuadPhysicsStepper Stepper => _stepper;
+
+    public IReadOnlyList<Node3D?> PropNodes => _propNodes;
+
+    public int FoundPropCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < _propNodes.Length; i++)
+            {
+                if (_propNodes[i] is not null)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    public bool DamageEnabled { get; set; }
+
+    public bool InfiniteBattery { get; set; } = true;
+
+    public bool RequireManualArm { get; set; }
+
+    public bool AutoResetOnTrigger { get; set; } = true;
+
+    public override void _Ready()
+    {
+        EnsureInitialized();
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        EnsureInitialized();
+
+        float dt = (float)delta;
+        if (_impactCooldownSec > 0f)
+        {
+            _impactCooldownSec = MathF.Max(0f, _impactCooldownSec - dt);
+        }
+
+        StickCommand cmd = _inputBridge!.IsFlightInputPaused
+            ? StickCommand.Neutral
+            : _inputBridge.PollInput(dt);
+        CurrentStickCommand = cmd;
+
+        if (cmd.ResetTriggered && AutoResetOnTrigger && _hasSpawnTransform)
+        {
+            ResetToSpawn(_lastSpawnTransform);
+            return;
+        }
+
+        Quaternion bodyQuat = GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();
+        Vector3 localAngVel = bodyQuat.Inverse() * AngularVelocity;
+
+        var currentState = new FlightState
+        {
+            Position = ToNumerics(GlobalPosition),
+            LinearVelocity = ToNumerics(LinearVelocity),
+            Orientation = ToNumerics(bodyQuat),
+            AngularVelocityLocal = ToNumerics(localAngVel),
+            FlightMode = _activeFlightMode,
+        };
+
+        PhysicsStepOutput output = _stepper.Step(
+            currentState,
+            cmd,
+            ActivePreset,
+            DamageEnabled,
+            InfiniteBattery,
+            RequireManualArm,
+            dt,
+            substeps: 2);
+
+        ApplyCentralForce(ToGodot(output.WorldForce));
+        ApplyTorque(ToGodot(output.WorldTorque));
+
+        _activeFlightMode = output.UpdatedState.FlightMode;
+        CurrentTelemetry = output.UpdatedState;
+        _lastCameraShake = output.CameraShakeIntensity;
+        _prevLinearVelocity = LinearVelocity;
+
+        SpinPropellers(dt);
+    }
+
+    public override void _IntegrateForces(PhysicsDirectBodyState3D state)
+    {
+        int contactCount = state.GetContactCount();
+        if (contactCount <= 0)
+        {
+            return;
+        }
+
+        float maxImpulseNs = 0f;
+        Vector3 strongestLocalHit = Vector3.Zero;
+        Transform3D invTransform = state.Transform.AffineInverse();
+
+        for (int i = 0; i < contactCount; i++)
+        {
+            Vector3 impulseVec = state.GetContactImpulse(i);
+            float impulseMag = impulseVec.Length();
+
+            if (impulseMag < 1e-4f)
+            {
+                Vector3 normal = state.GetContactLocalNormal(i);
+                float closingSpeed = MathF.Max(0f, -_prevLinearVelocity.Dot(normal));
+                if (closingSpeed > 0.35f)
+                {
+                    impulseMag = Mass * closingSpeed * (1f + DefaultRestitution);
+                }
+            }
+
+            if (impulseMag > maxImpulseNs)
+            {
+                maxImpulseNs = impulseMag;
+                Vector3 worldHit = state.GetContactColliderPosition(i);
+                strongestLocalHit = invTransform * worldHit;
+            }
+        }
+
+        if (maxImpulseNs >= ImpactAudioThresholdNs)
+        {
+            HandleImpact(maxImpulseNs, strongestLocalHit);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        EnsureInitialized();
+        float dt = (float)delta;
+        float speedMps = LinearVelocity.Length();
+
+        _cameraRig!.UpdateCamera(this, _lastCameraShake, speedMps, dt);
+        _audioEngine!.UpdateAudio(CurrentTelemetry, speedMps, dt);
+    }
+
+    public void ApplyPreset(QuadParameters preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        EnsureInitialized();
+
+        ActivePreset = preset;
+
+        float weightScale = float.IsFinite(preset.WeightScale) && preset.WeightScale > 0f
+            ? preset.WeightScale
+            : 1f;
+        Mass = MathF.Max(0.05f, float.IsFinite(preset.EffectiveMassKg) ? preset.EffectiveMassKg : 0.65f);
+        Inertia = new Vector3(
+            MathF.Max(1e-5f, (float.IsFinite(preset.InertiaDiag.X) ? preset.InertiaDiag.X : 0.0028f) * weightScale),
+            MathF.Max(1e-5f, (float.IsFinite(preset.InertiaDiag.Y) ? preset.InertiaDiag.Y : 0.0048f) * weightScale),
+            MathF.Max(1e-5f, (float.IsFinite(preset.InertiaDiag.Z) ? preset.InertiaDiag.Z : 0.0026f) * weightScale));
+
+        UpdateColliderForPreset(preset);
+        SwapVisualModel(ResolveModelPath(preset));
+        _cameraRig!.ApplyDroneCameraSettings(preset);
+
+        EmitSignal(SignalName.PresetApplied, preset.Id);
+    }
+
+    public void ResetToSpawn(Transform3D spawnTransform)
+    {
+        EnsureInitialized();
+
+        Transform3D cleanSpawn = new(spawnTransform.Basis.Orthonormalized(), spawnTransform.Origin);
+        _lastSpawnTransform = cleanSpawn;
+        _hasSpawnTransform = true;
+
+        GlobalTransform = cleanSpawn;
+        LinearVelocity = Vector3.Zero;
+        AngularVelocity = Vector3.Zero;
+        _prevLinearVelocity = Vector3.Zero;
+        _lastCameraShake = 0f;
+        _impactCooldownSec = 0f;
+
+        if (IsInsideTree())
+        {
+            Rid bodyRid = GetRid();
+            if (bodyRid.IsValid)
+            {
+                PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.Transform, cleanSpawn);
+                PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.LinearVelocity, Vector3.Zero);
+                PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.AngularVelocity, Vector3.Zero);
+            }
+        }
+
+        _inputBridge!.KbmMapper.ResetAll();
+
+        Quaternion spawnQuat = cleanSpawn.Basis.GetRotationQuaternion().Normalized();
+        CurrentTelemetry = _stepper.Reset(
+            ToNumerics(cleanSpawn.Origin),
+            ToNumerics(spawnQuat),
+            ActivePreset,
+            RequireManualArm);
+        _activeFlightMode = CurrentTelemetry.FlightMode;
+
+        _cameraRig!.UpdateCamera(this, 0f, 0f, 1f / 60f);
+        EmitSignal(SignalName.DroneReset);
+    }
+
+    public void SetInputPaused(bool paused)
+    {
+        EnsureInitialized();
+        _inputBridge!.SetFlightInputPaused(paused);
+    }
+
+    /// <summary>
+    /// Applies a direct collision impulse at a body-local hit point through the exact same
+    /// damage, audio, and spark pipeline used by real RigidBody3D physics contacts.
+    /// </summary>
+    public void ApplyImpact(float impulseNs, Vector3 localHitPoint)
+    {
+        EnsureInitialized();
+        HandleImpact(impulseNs, localHitPoint, bypassCooldown: true);
+    }
+
+    private void HandleImpact(float impulseNs, Vector3 localHitPoint, bool bypassCooldown = false)
+    {
+        if (!float.IsFinite(impulseNs) || impulseNs <= 0f)
+        {
+            return;
+        }
+
+        _stepper.ApplyCollisionImpulse(impulseNs, ToNumerics(localHitPoint), DamageEnabled);
+        RefreshDamageTelemetry();
+
+        if (!bypassCooldown && _impactCooldownSec > 0f)
+        {
+            return;
+        }
+
+        _impactCooldownSec = ImpactAudioCooldownSec;
+        _audioEngine!.TriggerImpactSound(impulseNs);
+
+        if (impulseNs >= ImpactSparkThresholdNs && _impactSparks is not null)
+        {
+            _impactSparks.Position = localHitPoint;
+            _impactSparks.Restart();
+            _impactSparks.Emitting = true;
+        }
+
+        EmitSignal(SignalName.ImpactOccurred, impulseNs, localHitPoint);
+    }
+
+    private void RefreshDamageTelemetry()
+    {
+        var eff = new float[4];
+        var bent = new bool[4];
+        var broken = new bool[4];
+
+        if (DamageEnabled)
+        {
+            Array.Copy(_stepper.Damage.MotorEfficiency, eff, 4);
+            Array.Copy(_stepper.Damage.PropBent, bent, 4);
+            Array.Copy(_stepper.Damage.MotorBroken, broken, 4);
+        }
+        else
+        {
+            Array.Fill(eff, 1f);
+        }
+
+        CurrentTelemetry = CurrentTelemetry with
+        {
+            MotorEfficiency = eff,
+            PropBent = bent,
+            MotorBroken = broken,
+            VibrationLevel = DamageEnabled ? _stepper.Damage.VibrationLevel : 0f,
+        };
+    }
+
+    private void EnsureInitialized()
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        _initialized = true;
+
+        ConfigureRigidBodyProperties();
+        EnsureChildNodes();
+
+        _inputBridge!.CameraModeCycleRequested += () => _cameraRig!.CycleViewMode();
+        _inputBridge.CameraUptiltAdjustRequested += deltaDeg => _cameraRig!.AdjustUptilt(deltaDeg);
+
+        ApplyPreset(ActivePreset);
+
+        _lastSpawnTransform = GlobalTransform;
+        _hasSpawnTransform = true;
+        Quaternion initQuat = GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();
+        CurrentTelemetry = _stepper.Reset(
+            ToNumerics(GlobalPosition),
+            ToNumerics(initQuat),
+            ActivePreset,
+            RequireManualArm);
+        _activeFlightMode = CurrentTelemetry.FlightMode;
+    }
+
+    private void ConfigureRigidBodyProperties()
+    {
+        ContinuousCd = true;
+        ContactMonitor = true;
+        MaxContactsReported = 8;
+        CanSleep = false;
+        GravityScale = 1.0f;
+        LinearDampMode = DampMode.Replace;
+        LinearDamp = 0f;
+        AngularDampMode = DampMode.Replace;
+        AngularDamp = 0f;
+        CenterOfMassMode = CenterOfMassModeEnum.Custom;
+        CenterOfMass = Vector3.Zero;
+
+        PhysicsMaterialOverride ??= new PhysicsMaterial
+        {
+            Bounce = DefaultRestitution,
+            Friction = DefaultFriction,
+        };
+    }
+
+    private void EnsureChildNodes()
+    {
+        _collisionShape = GetNodeOrNull<CollisionShape3D>("CollisionShape3D");
+        if (_collisionShape is null)
+        {
+            _collisionShape = new CollisionShape3D
+            {
+                Name = "CollisionShape3D",
+                Shape = new BoxShape3D { Size = new Vector3(0.26f, 0.08f, 0.26f) },
+            };
+            AddChild(_collisionShape);
+        }
+
+        _visualRoot = GetNodeOrNull<Node3D>("VisualRoot");
+        if (_visualRoot is null)
+        {
+            _visualRoot = new Node3D { Name = "VisualRoot" };
+            AddChild(_visualRoot);
+        }
+
+        _impactSparks = GetNodeOrNull<CpuParticles3D>("ImpactSparks");
+        if (_impactSparks is null)
+        {
+            _impactSparks = CreateImpactSparksNode();
+            AddChild(_impactSparks);
+        }
+
+        _inputBridge = GetNodeOrNull<GodotInputBridge>("InputBridge");
+        if (_inputBridge is null)
+        {
+            _inputBridge = new GodotInputBridge { Name = "InputBridge" };
+            AddChild(_inputBridge);
+        }
+
+        _cameraRig = GetNodeOrNull<FpvCameraRig>("CameraRig");
+        if (_cameraRig is null)
+        {
+            _cameraRig = new FpvCameraRig { Name = "CameraRig" };
+            AddChild(_cameraRig);
+        }
+
+        _audioEngine = GetNodeOrNull<PropAudioEngine>("AudioEngine");
+        if (_audioEngine is null)
+        {
+            _audioEngine = new PropAudioEngine { Name = "AudioEngine" };
+            AddChild(_audioEngine);
+        }
+    }
+
+    private void UpdateColliderForPreset(QuadParameters preset)
+    {
+        if (_collisionShape is null)
+        {
+            return;
+        }
+
+        bool isCinewhoop = preset.ArmLengthM < 0.095f ||
+            preset.Id.Contains("cinewhoop", StringComparison.OrdinalIgnoreCase);
+
+        Vector3 colliderSize = isCinewhoop
+            ? new Vector3(0.19f, 0.07f, 0.19f)
+            : new Vector3(0.26f, 0.08f, 0.26f);
+
+        if (_collisionShape.Shape is BoxShape3D box)
+        {
+            box.Size = colliderSize;
+        }
+        else
+        {
+            _collisionShape.Shape = new BoxShape3D { Size = colliderSize };
+        }
+    }
+
+    private void SwapVisualModel(string modelPath)
+    {
+        if (_visualRoot is null)
+        {
+            return;
+        }
+
+        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot) &&
+            string.Equals(_activeModelPath, modelPath, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot))
+        {
+            _visualRoot.RemoveChild(_activeModelRoot);
+            _activeModelRoot.QueueFree();
+            _activeModelRoot = null;
+        }
+
+        _activeModelPath = null;
+        Array.Clear(_propNodes);
+        Array.Clear(_propAngles);
+        for (int i = 0; i < 4; i++)
+        {
+            _propBaseBases[i] = Basis.Identity;
+        }
+
+        PackedScene? packed = ResourceLoader.Load<PackedScene>(modelPath);
+        if (packed is null)
+        {
+            GD.PushError($"DroneRig: Failed to load drone model '{modelPath}'.");
+            return;
+        }
+
+        _activeModelRoot = packed.Instantiate<Node3D>();
+        _activeModelRoot.Name = "ActiveDroneModel";
+        _visualRoot.AddChild(_activeModelRoot);
+        _activeModelPath = modelPath;
+
+        LocatePropNodesRecursive(_activeModelRoot);
+    }
+
+    private void LocatePropNodesRecursive(Node node)
+    {
+        if (node is Node3D node3D)
+        {
+            string nodeName = node3D.Name.ToString();
+            for (int i = 0; i < PropNodeNames.Length; i++)
+            {
+                if (string.Equals(nodeName, PropNodeNames[i], StringComparison.Ordinal))
+                {
+                    _propNodes[i] = node3D;
+                    _propBaseBases[i] = node3D.Basis;
+                    break;
+                }
+            }
+        }
+
+        foreach (Node child in node.GetChildren())
+        {
+            LocatePropNodesRecursive(child);
+        }
+    }
+
+    private void SpinPropellers(float dt)
+    {
+        float[] rpms = CurrentTelemetry.MotorRpms;
+        float[] normalized = CurrentTelemetry.MotorNormalized;
+        bool[] broken = CurrentTelemetry.MotorBroken;
+
+        for (int i = 0; i < 4; i++)
+        {
+            Node3D? prop = _propNodes[i];
+            if (prop is null || !IsInstanceValid(prop))
+            {
+                continue;
+            }
+
+            if (DamageEnabled && broken is not null && i < broken.Length && broken[i])
+            {
+                continue;
+            }
+
+            float rpm = rpms is not null && i < rpms.Length ? rpms[i] : 0f;
+            if (!float.IsFinite(rpm) || rpm <= 1f)
+            {
+                continue;
+            }
+
+            float normDir = normalized is not null && i < normalized.Length && normalized[i] < 0f ? -1f : 1f;
+            float spinSign = MotorModel.SpinSigns[i] * normDir;
+            float omegaRadPerSec = (rpm / 60f) * MathF.Tau;
+
+            _propAngles[i] = Mathf.PosMod(_propAngles[i] + (omegaRadPerSec * dt * spinSign), Mathf.Tau);
+            prop.Basis = _propBaseBases[i] * Basis.FromEuler(new Vector3(0f, _propAngles[i], 0f));
+        }
+    }
+
+    private static string ResolveModelPath(QuadParameters preset)
+    {
+        if (preset.Id.Contains("cinewhoop", StringComparison.OrdinalIgnoreCase) || preset.ArmLengthM < 0.095f)
+        {
+            return CinewhoopModelPath;
+        }
+
+        if (preset.Id.Contains("race", StringComparison.OrdinalIgnoreCase))
+        {
+            return RaceModelPath;
+        }
+
+        return FreestyleModelPath;
+    }
+
+    private static CpuParticles3D CreateImpactSparksNode()
+    {
+        var sparkMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(1.0f, 0.78f, 0.28f),
+        };
+
+        var sparkMesh = new BoxMesh
+        {
+            Size = new Vector3(0.014f, 0.014f, 0.045f),
+            Material = sparkMat,
+        };
+
+        return new CpuParticles3D
+        {
+            Name = "ImpactSparks",
+            Emitting = false,
+            OneShot = true,
+            Amount = 18,
+            Lifetime = 0.32f,
+            Explosiveness = 0.92f,
+            Direction = Vector3.Up,
+            Spread = 120f,
+            InitialVelocityMin = 2.5f,
+            InitialVelocityMax = 6.5f,
+            Gravity = new Vector3(0f, -9.81f, 0f),
+            Mesh = sparkMesh,
+        };
+    }
+
+    private static NumVec3 ToNumerics(Vector3 v) => new(v.X, v.Y, v.Z);
+
+    private static NumQuat ToNumerics(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+
+    private static Vector3 ToGodot(NumVec3 v) => new(v.X, v.Y, v.Z);
+}
