@@ -283,7 +283,7 @@ public partial class SettingsPanel : Control
             GraphicsQualityPreset.Low => "LOW: 75% 3D Scale, Shadows OFF, Glow/SSR/SSAO/Volumetric OFF — Max FPS.",
             GraphicsQualityPreset.Medium => "MEDIUM: 100% Scale, 2-Split Shadows, SSAO, ACES Glow, FXAA, Probes.",
             GraphicsQualityPreset.Ultra => "ULTRA: Forward+ SSR + SSAO + Volumetric Fog + SDFGI + 2x MSAA.",
-            _ => "HIGH (DEFAULT): Forward+ SSR Wet Puddles + SSAO + Volumetric Fog + 4-Split Shadows.",
+            _ => "HIGH (DEFAULT): Forward+ SSR Wet Puddles + SSAO + Volumetric Fog + 2-Split Shadows.",
         };
     }
 
@@ -331,16 +331,16 @@ public partial class SettingsPanel : Control
         var card = new PanelContainer();
         card.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 16));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 14));
         wrapper.AddChild(card);
 
         var outerCol = new VBoxContainer();
-        outerCol.AddThemeConstantOverride("separation", 8);
+        outerCol.AddThemeConstantOverride("separation", 6);
         card.AddChild(outerCol);
 
         var headerRow = new HBoxContainer();
         outerCol.AddChild(headerRow);
-        var title = BmwMotorsportStyle.CreateHeadingLabel("GRAPHICS, ATMOSPHERE, VIDEO & AUDIO", 21, BmwMotorsportStyle.InkWhite);
+        var title = BmwMotorsportStyle.CreateHeadingLabel("GRAPHICS, ATMOSPHERE, VIDEO & AUDIO", 20, BmwMotorsportStyle.InkWhite);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         headerRow.AddChild(title);
 
@@ -348,7 +348,7 @@ public partial class SettingsPanel : Control
 
         var scroll = new ScrollContainer
         {
-            CustomMinimumSize = new Vector2(0f, 495f),
+            CustomMinimumSize = new Vector2(0f, 520f),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
@@ -358,7 +358,7 @@ public partial class SettingsPanel : Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        col.AddThemeConstantOverride("separation", 8);
+        col.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(col);
 
         // GRAPHICS QUALITY (4 TIERS)
@@ -368,10 +368,10 @@ public partial class SettingsPanel : Control
         presetRow.AddThemeConstantOverride("separation", 8);
         col.AddChild(presetRow);
 
-        _lowChip = BmwMotorsportStyle.CreateSelectableChip("LOW", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }), 34f);
-        _medChip = BmwMotorsportStyle.CreateSelectableChip("MEDIUM", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }), 34f);
-        _highChip = BmwMotorsportStyle.CreateSelectableChip("HIGH", true, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }), 34f);
-        _ultraChip = BmwMotorsportStyle.CreateSelectableChip("ULTRA", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Ultra }), 34f);
+        _lowChip = BmwMotorsportStyle.CreateSelectableChip("LOW", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }), 30f);
+        _medChip = BmwMotorsportStyle.CreateSelectableChip("MEDIUM", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }), 30f);
+        _highChip = BmwMotorsportStyle.CreateSelectableChip("HIGH", true, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }), 30f);
+        _ultraChip = BmwMotorsportStyle.CreateSelectableChip("ULTRA", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Ultra }), 30f);
         _lowChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _medChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _highChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -391,9 +391,9 @@ public partial class SettingsPanel : Control
         todRow.AddThemeConstantOverride("separation", 8);
         col.AddChild(todRow);
 
-        _goldenChip = BmwMotorsportStyle.CreateSelectableChip("GOLDEN HOUR", true, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.GoldenHour }), 34f);
-        _overcastChip = BmwMotorsportStyle.CreateSelectableChip("OVERCAST WET", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.OvercastWet }), 34f);
-        _nightChip = BmwMotorsportStyle.CreateSelectableChip("NIGHT NEON", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.NightNeon }), 34f);
+        _goldenChip = BmwMotorsportStyle.CreateSelectableChip("GOLDEN HOUR", true, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.GoldenHour }), 30f);
+        _overcastChip = BmwMotorsportStyle.CreateSelectableChip("OVERCAST WET", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.OvercastWet }), 30f);
+        _nightChip = BmwMotorsportStyle.CreateSelectableChip("NIGHT NEON", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.NightNeon }), 30f);
         _goldenChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _overcastChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _nightChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -408,9 +408,9 @@ public partial class SettingsPanel : Control
         videoRow.AddThemeConstantOverride("separation", 8);
         col.AddChild(videoRow);
 
-        _analogChip = BmwMotorsportStyle.CreateSelectableChip("ANALOG 5.8G", true, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.AnalogVtx }), 34f);
-        _digitalChip = BmwMotorsportStyle.CreateSelectableChip("DIGITAL HD", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.DigitalHd }), 34f);
-        _cleanChip = BmwMotorsportStyle.CreateSelectableChip("CLEAN", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.Clean }), 34f);
+        _analogChip = BmwMotorsportStyle.CreateSelectableChip("ANALOG 5.8G", true, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.AnalogVtx }), 30f);
+        _digitalChip = BmwMotorsportStyle.CreateSelectableChip("DIGITAL HD", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.DigitalHd }), 30f);
+        _cleanChip = BmwMotorsportStyle.CreateSelectableChip("CLEAN", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.Clean }), 30f);
         _analogChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _digitalChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _cleanChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;

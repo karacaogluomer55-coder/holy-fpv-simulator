@@ -411,7 +411,7 @@ public partial class TrackBuilderHud : Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        col.AddThemeConstantOverride("separation", 6);
+        col.AddThemeConstantOverride("separation", 4);
         scroll.AddChild(col);
 
         col.AddChild(BmwMotorsportStyle.CreateSectionHeader("GATES & MARKERS"));
@@ -422,7 +422,7 @@ public partial class TrackBuilderHud : Control
                 TrackBuilderController.GetObjectDisplayName(captured),
                 selected: captured == TrackObjectType.RaceGate,
                 onPressed: () => _controller?.SetSelectedObjectType(captured),
-                minHeight: 30f);
+                minHeight: 26f);
             btn.Alignment = HorizontalAlignment.Left;
             col.AddChild(btn);
             _objectButtons[captured] = btn;
@@ -436,7 +436,7 @@ public partial class TrackBuilderHud : Control
                 TrackBuilderController.GetObjectDisplayName(captured),
                 selected: false,
                 onPressed: () => _controller?.SetSelectedObjectType(captured),
-                minHeight: 30f);
+                minHeight: 26f);
             btn.Alignment = HorizontalAlignment.Left;
             col.AddChild(btn);
             _objectButtons[captured] = btn;
@@ -450,7 +450,7 @@ public partial class TrackBuilderHud : Control
                 TrackBuilderController.GetGroundDisplayName(captured),
                 selected: captured == GroundTextureId.StadiumTurf,
                 onPressed: () => _controller?.SetGroundTexture(captured),
-                minHeight: 28f);
+                minHeight: 25f);
             chip.Alignment = HorizontalAlignment.Left;
             col.AddChild(chip);
             _groundButtons[captured] = chip;
@@ -488,14 +488,14 @@ public partial class TrackBuilderHud : Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        col.AddThemeConstantOverride("separation", 6);
+        col.AddThemeConstantOverride("separation", 4);
         scroll.AddChild(col);
 
         // Gate Counter Card
         var gateCard = new PanelContainer();
         gateCard.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 10, 8));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 10, 6));
         col.AddChild(gateCard);
 
         _gateCountLabel = BmwMotorsportStyle.CreateMonoLabel("GATES PLACED: 0 / 2 MIN TO RACE", 11, BmwMotorsportStyle.SemanticWarning);
@@ -528,7 +528,7 @@ public partial class TrackBuilderHud : Control
         scaleRow.AddChild(CreateExpandMiniButton("SCALE -", () => _controller?.AdjustScale(-0.1f)));
         scaleRow.AddChild(CreateExpandMiniButton("SCALE +", () => _controller?.AdjustScale(0.1f)));
 
-        var deleteBtn = BmwMotorsportStyle.CreateDangerButton("DELETE SELECTED (DEL)", () => _controller?.DeleteSelected(), 30f);
+        var deleteBtn = BmwMotorsportStyle.CreateDangerButton("DELETE SELECTED (DEL)", () => _controller?.DeleteSelected(), 27f);
         col.AddChild(deleteBtn);
 
         // Surface Material Painter (9 materials)
@@ -540,7 +540,7 @@ public partial class TrackBuilderHud : Control
                 TrackBuilderController.GetMaterialDisplayName(captured),
                 selected: captured == TrackMaterialId.Default,
                 onPressed: () => _controller?.SetActiveMaterial(captured, applyToSelected: true),
-                minHeight: 28f);
+                minHeight: 25f);
             chip.Alignment = HorizontalAlignment.Left;
             col.AddChild(chip);
             _materialButtons[captured] = chip;

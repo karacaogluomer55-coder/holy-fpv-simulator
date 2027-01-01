@@ -3,28 +3,29 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bu8x0xie6jyjn"
-path="res://.godot/imported/stadium_turf_normal.png-77819c93c57a495ffb0c78316801ec96.ctex"
+path.s3tc="res://.godot/imported/stadium_turf_normal.png-77819c93c57a495ffb0c78316801ec96.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://Assets/Textures/stadium_turf_normal.png"
-dest_files=["res://.godot/imported/stadium_turf_normal.png-77819c93c57a495ffb0c78316801ec96.ctex"]
+dest_files=["res://.godot/imported/stadium_turf_normal.png-77819c93c57a495ffb0c78316801ec96.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

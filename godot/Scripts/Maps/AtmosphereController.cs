@@ -211,12 +211,12 @@ public partial class AtmosphereController : Node
 
                 if (skyMat is not null)
                 {
-                    skyMat.SkyTopColor = new Color(0.015f, 0.025f, 0.055f);
-                    skyMat.SkyHorizonColor = new Color(0.06f, 0.10f, 0.18f);
-                    skyMat.SkyCurve = 0.18f;
-                    skyMat.GroundBottomColor = new Color(0.015f, 0.018f, 0.025f);
-                    skyMat.GroundHorizonColor = new Color(0.04f, 0.06f, 0.10f);
-                    skyMat.GroundCurve = 0.08f;
+                    skyMat.SkyTopColor = new Color(0.022f, 0.038f, 0.082f);
+                    skyMat.SkyHorizonColor = new Color(0.095f, 0.16f, 0.28f);
+                    skyMat.SkyCurve = 0.20f;
+                    skyMat.GroundBottomColor = new Color(0.02f, 0.025f, 0.038f);
+                    skyMat.GroundHorizonColor = new Color(0.06f, 0.09f, 0.15f);
+                    skyMat.GroundCurve = 0.09f;
                     skyMat.SunAngleMax = 14f;
                     skyMat.SunCurve = 0.05f;
                 }
@@ -224,24 +224,24 @@ public partial class AtmosphereController : Node
                 if (_sunLight is not null && GodotObject.IsInstanceValid(_sunLight))
                 {
                     _sunLight.RotationDegrees = new Vector3(-38f, 125f, 0f);
-                    _sunLight.LightColor = new Color(0.42f, 0.60f, 0.95f);
-                    _sunLight.LightEnergy = 0.34f;
+                    _sunLight.LightColor = new Color(0.52f, 0.72f, 1.0f);
+                    _sunLight.LightEnergy = 0.56f;
                 }
 
                 if (_skyBounceLight is not null && GodotObject.IsInstanceValid(_skyBounceLight))
                 {
                     _skyBounceLight.RotationDegrees = new Vector3(-28f, -55f, 0f);
-                    _skyBounceLight.LightColor = new Color(0.18f, 0.34f, 0.58f);
-                    _skyBounceLight.LightEnergy = 0.16f;
+                    _skyBounceLight.LightColor = new Color(0.24f, 0.44f, 0.72f);
+                    _skyBounceLight.LightEnergy = 0.24f;
                 }
 
                 if (env is not null)
                 {
-                    env.AmbientLightSkyContribution = 0.55f;
-                    env.AmbientLightEnergy = 0.32f;
-                    env.AmbientLightColor = new Color(0.09f, 0.14f, 0.24f);
+                    env.AmbientLightSkyContribution = 0.62f;
+                    env.AmbientLightEnergy = 0.52f;
+                    env.AmbientLightColor = new Color(0.14f, 0.22f, 0.36f);
                     env.TonemapMode = GodotEnvironment.ToneMapper.Aces;
-                    env.TonemapExposure = 1.12f;
+                    env.TonemapExposure = 1.24f;
                     env.TonemapWhite = 6.0f;
 
                     env.GlowIntensity = 0.85f;
@@ -443,15 +443,15 @@ public partial class AtmosphereController : Node
                 renderScale = 1.0f;
                 break;
 
-            default: // High (Forward+ Default Showcase)
+            default: // High (Forward+ Default Showcase — tuned for 60+ FPS on Vega 8 iGPU)
                 shadows = true;
-                shadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+                shadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
                 glow = true;
                 ssr = true;
-                ssrSteps = 48;
+                ssrSteps = 20;
                 ssao = true;
-                ssaoRadius = 1.10f;
-                ssaoIntensity = 1.60f;
+                ssaoRadius = 1.00f;
+                ssaoIntensity = 1.45f;
                 volumetricFog = true;
                 sdfgi = false;
                 probesVisible = true;

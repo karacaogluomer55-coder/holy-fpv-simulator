@@ -1,6 +1,6 @@
 shader_type canvas_item;
 
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 
 // 0 = AnalogVtx (5.8 GHz FPV goggles), 1 = DigitalHd, 2 = Clean
 uniform int video_mode = 0;
@@ -128,11 +128,11 @@ void fragment() {
 		float white_streak = step(1.0 - streak_prob * 0.36, streak_rnd);
 		float dark_streak = step(streak_rnd, streak_prob * 0.22);
 
-		float grain_blend = clamp(rf_snow * 0.22 + rf_snow * rf_snow * 0.62 + tear_envelope * glitch * 0.28, 0.0, 0.92);
+		float grain_blend = clamp(rf_snow * 0.20 + rf_snow * rf_snow * 0.52 + tear_envelope * glitch * 0.26, 0.0, 0.85);
 		vec3 snow_vec = vec3(fine_grain * 0.92 + 0.04);
-		color = mix(color, snow_vec, grain_blend * 0.72);
-		color = mix(color, vec3(0.95, 0.97, 1.0), white_streak * clamp(rf_snow * 0.75 + glitch * 0.55, 0.0, 0.88));
-		color = mix(color, vec3(0.04, 0.04, 0.05), dark_streak * clamp(rf_snow * 0.65 + glitch * 0.45, 0.0, 0.78));
+		color = mix(color, snow_vec, grain_blend * 0.56);
+		color = mix(color, vec3(0.95, 0.97, 1.0), white_streak * clamp(rf_snow * 0.58 + glitch * 0.48, 0.0, 0.82));
+		color = mix(color, vec3(0.04, 0.04, 0.05), dark_streak * clamp(rf_snow * 0.48 + glitch * 0.38, 0.0, 0.72));
 
 		// 5. Impact crash breakout flash (sharp white/static horizontal tear burst)
 		if (breakout > 0.005) {
