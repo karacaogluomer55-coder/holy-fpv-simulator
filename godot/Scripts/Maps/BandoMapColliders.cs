@@ -48,7 +48,7 @@ public partial class BandoMapColliders : Node3D
 
     private bool _texturesLoaded;
 
-    private const float SmallPropVisibilityRangeEndM = 145f;
+    private const float SmallPropVisibilityRangeEndM = 115f;
 
     public int GeneratedColliderCount { get; private set; }
 
@@ -137,10 +137,16 @@ public partial class BandoMapColliders : Node3D
         scenePath.Contains("prop_chainlink_fence", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("prop_rust_barrel", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("prop_tire_stack", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_jersey_barrier", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_hvac_unit", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_industrial_tree", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("bando_horizon_ring", StringComparison.OrdinalIgnoreCase)
         || nodeName.StartsWith("Fence_", StringComparison.OrdinalIgnoreCase)
         || nodeName.StartsWith("Barrel_", StringComparison.OrdinalIgnoreCase)
         || nodeName.StartsWith("TireStack_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Barrier_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Hvac", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Tree_", StringComparison.OrdinalIgnoreCase)
         || nodeName.Contains("HorizonRing", StringComparison.OrdinalIgnoreCase);
 
     private int ApplyPbrMaterialsToMesh(MeshInstance3D meshInstance)

@@ -3,11 +3,11 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D asphalt_albedo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D asphalt_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D asphalt_roughness : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D asphalt_roughness : repeat_enable, filter_linear_mipmap;
 
-uniform sampler2D outskirt_albedo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D outskirt_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D outskirt_roughness : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D outskirt_albedo : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D outskirt_normal : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D outskirt_roughness : repeat_enable, filter_linear_mipmap;
 
 uniform float world_size = 260.0;
 uniform float tile_size = 6.5;

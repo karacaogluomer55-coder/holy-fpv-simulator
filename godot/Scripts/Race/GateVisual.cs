@@ -191,6 +191,7 @@ public partial class GateVisual : Node3D
 
         if (root is MeshInstance3D meshInstance && meshInstance.Mesh is not null)
         {
+            meshInstance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             int surfaceCount = meshInstance.Mesh.GetSurfaceCount();
             for (int s = 0; s < surfaceCount; s++)
             {

@@ -46,7 +46,7 @@ float vnoise(vec2 p) {
 
 float fbm_clouds(vec2 p, bool fast_cubemap) {
 	float v = 0.0;
-	float amp = 0.52;
+	float amp = 0.56;
 	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
 	v += amp * vnoise(p);
 	p = rot * p * 2.04 + vec2(17.1, 31.7);
@@ -56,20 +56,46 @@ float fbm_clouds(vec2 p, bool fast_cubemap) {
 		p = rot * p * 2.07 + vec2(11.3, 23.9);
 		amp *= 0.50;
 		v += amp * vnoise(p);
-		p = rot * p * 2.03 + vec2(7.7, 19.4);
-		amp *= 0.50;
-		v += amp * vnoise(p);
 	}
 	return v;
+}
+
+vec4 eval_clouds(vec3 rd, vec3 sd, vec3 md, float sun_cos, bool fast_cubemap) {
+	if (rd.y <= -0.02 || cloud_density <= 0.005 || cloud_coverage <= 0.01) {
+		return vec4(0.0);
+	}
+	float dome_h = max(rd.y, 0.025) + 0.16;
+	vec2 uv_main = (rd.xz / dome_h) * 0.52;
+
+	float base_n = fbm_clouds(uv_main, fast_cubemap);
+	float shaped_n = smoothstep(0.24, 0.72, base_n);
+
+	float thresh = 1.0 - clamp(cloud_coverage, 0.05, 0.96);
+	float raw_mask = smoothstep(thresh - 0.16, thresh + 0.26, shaped_n);
+	float horizon_fade = smoothstep(0.005, 0.12, rd.y);
+	float cloud_alpha = clamp(raw_mask * cloud_density * horizon_fade, 0.0, 0.96);
+	if (cloud_alpha <= 0.002) {
+		return vec4(0.0);
+	}
+
+	vec2 light_xz = (moon_intensity > 0.1 && sun_energy < 0.05) ? md.xz : sd.xz;
+	float sun_sample = smoothstep(0.24, 0.72, vnoise(uv_main + light_xz * 0.20));
+	float thickness = clamp((shaped_n - sun_sample) * 1.85 + 0.48, 0.0, 1.0);
+	float silver_lining = pow(sun_cos, 5.5) * (1.0 - cloud_alpha * 0.45) * sun_energy;
+	float height_lit = clamp(thickness * 0.72 + (1.0 - raw_mask) * 0.34, 0.0, 1.0);
+
+	vec3 cloud_col = mix(cloud_shadow_color, cloud_lit_color, height_lit);
+	cloud_col += sun_color * silver_lining * 0.78;
+	cloud_col = mix(horizon_tint * 0.88, cloud_col, smoothstep(0.01, 0.16, rd.y));
+	return vec4(cloud_col, cloud_alpha);
 }
 
 void sky() {
 	vec3 rd = normalize(EYEDIR);
 	vec3 sd = normalize(sun_dir);
 	vec3 md = normalize(moon_dir);
-
-	float up = clamp(rd.y, 0.0, 1.0);
 	float sun_cos = max(dot(rd, sd), 0.0);
+	float up = clamp(rd.y, 0.0, 1.0);
 
 	// 1. Rayleigh zenith-to-horizon scattering + warm aerial horizon belt
 	float horizon_curve = pow(1.0 - up, 3.1);
@@ -81,65 +107,35 @@ void sky() {
 	sky_col += sun_color * sun_az_glow * 0.36;
 
 	// 2. Mie solar corona + crisp HDR sun disc
-	float mie_wide = pow(sun_cos, 7.0) * 0.28;
-	float mie_tight = pow(sun_cos, 56.0) * 1.15;
-	float sun_disc = smoothstep(0.99940, 0.99982, sun_cos) * 14.0;
+	float mie_wide = pow(sun_cos, 7.0) * 0.24;
+	float mie_tight = pow(sun_cos, 72.0) * 0.85;
+	float sun_disc = smoothstep(0.99942, 0.99982, sun_cos) * 11.5;
 	float horizon_vis = smoothstep(-0.02, 0.04, rd.y);
 	vec3 solar_contrib = sun_color * ((mie_wide + mie_tight + sun_disc) * sun_energy * horizon_vis);
 
-	// 3. Night stars & luminous moon (zero cost during day)
-	float cloud_alpha = 0.0;
-	vec3 cloud_col = vec3(0.0);
-
-	if (rd.y > -0.02 && cloud_density > 0.005 && cloud_coverage > 0.01) {
-		// Curved planetary cloud dome projection so clouds recede cleanly toward the horizon
-		float dome_h = max(rd.y, 0.03) + 0.14;
-		vec2 drift = vec2(0.80, -0.60) * (TIME * cloud_speed);
-		vec2 uv_main = (rd.xz / dome_h) * 0.36 + drift;
-
-		float base_n = fbm_clouds(uv_main, AT_CUBEMAP_PASS);
-		float detail_n = AT_CUBEMAP_PASS ? 0.5 : vnoise(uv_main * 3.1 - drift * 1.7);
-		float combined_n = mix(base_n, base_n * 0.78 + detail_n * 0.26, 0.45);
-
-		float thresh = 1.0 - clamp(cloud_coverage, 0.05, 0.96);
-		float raw_mask = smoothstep(thresh - 0.10, thresh + 0.36, combined_n);
-		float horizon_fade = smoothstep(0.0, 0.17, rd.y);
-		cloud_alpha = clamp(raw_mask * cloud_density * horizon_fade, 0.0, 0.96);
-
-		if (cloud_alpha > 0.002) {
-			// Single lightweight directional offset sample toward active sky light for cloud volume shading
-			vec2 light_xz = (moon_intensity > 0.1 && sun_energy < 0.05) ? md.xz : sd.xz;
-			float sun_sample = vnoise(uv_main + light_xz * 0.16);
-			float thickness = clamp((combined_n - sun_sample) * 2.2 + 0.52, 0.0, 1.0);
-			float silver_lining = pow(sun_cos, 6.0) * (1.0 - cloud_alpha * 0.55) * sun_energy;
-			float height_lit = clamp(thickness * 0.78 + (1.0 - raw_mask) * 0.28, 0.0, 1.0);
-
-			cloud_col = mix(cloud_shadow_color, cloud_lit_color, height_lit);
-			cloud_col += sun_color * silver_lining * 0.65;
-
-			// Blend distant horizon clouds gently into atmospheric haze
-			cloud_col = mix(horizon_tint * 0.92, cloud_col, smoothstep(0.02, 0.24, rd.y));
-		}
-	}
+	// 3. Fast 3-octave curved planetary cloud dome (2-octave fast path during cubemap bake)
+	vec4 cloud_data = eval_clouds(rd, sd, md, sun_cos, AT_CUBEMAP_PASS);
+	vec3 cloud_col = cloud_data.rgb;
+	float cloud_alpha = cloud_data.a;
 
 	// Attenuate sun disc & tight Mie corona behind dense clouds
-	sky_col += solar_contrib * (1.0 - cloud_alpha * 0.82);
+	sky_col += solar_contrib * (1.0 - cloud_alpha * 0.78);
 
 	// Night stars (only evaluated when star_intensity > 0)
 	if (star_intensity > 0.01 && rd.y > 0.02 && !AT_CUBEMAP_PASS) {
-		vec3 star_grid = rd * 240.0;
+		vec3 star_grid = rd * 220.0;
 		vec3 cell = floor(star_grid);
 		vec3 local = fract(star_grid) - 0.5;
 		float rnd = hash31(cell);
-		if (rnd > 0.9915) {
+		if (rnd > 0.9885) {
 			vec3 jitter = vec3(hash31(cell + 13.1), hash31(cell + 29.7), hash31(cell + 47.3)) - 0.5;
-			float d = length(local - jitter * 0.45);
-			float star_pt = smoothstep(0.16, 0.02, d);
-			float twinkle = 0.72 + 0.28 * sin(TIME * (1.8 + fract(rnd * 97.0) * 3.5) + rnd * 62.8);
-			float star_bright = pow((rnd - 0.9915) / 0.0085, 1.6) * star_pt * twinkle;
-			vec3 star_tint = mix(vec3(0.78, 0.88, 1.0), vec3(1.0, 0.92, 0.78), fract(rnd * 31.7));
-			float star_vis = smoothstep(0.03, 0.28, rd.y) * (1.0 - cloud_alpha * 0.92);
-			sky_col += star_tint * (star_bright * star_intensity * 2.2 * star_vis);
+			float d = length(local - jitter * 0.42);
+			float star_pt = smoothstep(0.19, 0.02, d);
+			float twinkle = 0.72 + 0.28 * sin(rnd * 62.8);
+			float star_bright = pow((rnd - 0.9885) / 0.0115, 1.35) * star_pt * twinkle;
+			vec3 star_tint = mix(vec3(0.76, 0.88, 1.0), vec3(1.0, 0.93, 0.80), fract(rnd * 31.7));
+			float star_vis = smoothstep(0.03, 0.22, rd.y) * (1.0 - cloud_alpha * 0.88);
+			sky_col += star_tint * (star_bright * star_intensity * 2.6 * star_vis);
 		}
 	}
 

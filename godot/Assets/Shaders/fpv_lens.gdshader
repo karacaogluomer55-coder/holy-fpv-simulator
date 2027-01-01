@@ -50,17 +50,17 @@ vec3 compute_sun_glare(vec2 scene_uv, vec2 sun_uv, float strength, vec3 tint, ve
 	vec2 da = vec2(d.x * aspect, d.y);
 	float dist = length(da);
 
-	// Soft wide-angle FPV optical solar bloom + gentle horizontal anamorphic lens streak
-	float core_halo = exp(-dist * 5.8) * 0.42 + exp(-dist * 2.0) * 0.16;
-	float anamorphic_streak = exp(-abs(d.y) * 26.0) * exp(-abs(d.x) * 2.8) * 0.24;
+	// Refined wide-angle FPV optical solar bloom + crisp horizontal anamorphic lens streak
+	float core_halo = exp(-dist * 7.5) * 0.26 + exp(-dist * 2.6) * 0.075;
+	float anamorphic_streak = exp(-abs(d.y) * 30.0) * exp(-abs(d.x) * 2.4) * 0.22;
 
 	// Subtle secondary internal lens ghost opposite screen center
 	vec2 ghost_uv = vec2(1.0) - sun_uv;
 	vec2 dg = (scene_uv - ghost_uv) * vec2(aspect, 1.0);
-	float ghost_ring = exp(-pow(length(dg) - 0.045, 2.0) * 580.0) * 0.055;
-	float ghost_dot = exp(-length(dg * 1.4) * 14.0) * 0.045;
+	float ghost_ring = exp(-pow(length(dg) - 0.048, 2.0) * 560.0) * 0.065;
+	float ghost_dot = exp(-length(dg * 1.35) * 14.0) * 0.05;
 
-	vec3 streak_tint = mix(tint, vec3(1.0, 0.94, 0.84), 0.35);
+	vec3 streak_tint = mix(tint, vec3(1.0, 0.95, 0.86), 0.40);
 	vec3 glare = tint * (core_halo + ghost_ring + ghost_dot) + streak_tint * anamorphic_streak;
 	return glare * strength;
 }
@@ -103,21 +103,24 @@ void fragment() {
 		float rf_snow = clamp(static_intensity, 0.0, 1.0);
 		float ntsc_bleed = clamp(chroma_bleed, 0.0, 1.0);
 
-		// 1. Rolling horizontal sync-tear bars & multipath horizontal phase jitter
-		float band1_pos = fract(t * 0.42);
-		float band2_pos = fract(-t * 0.71 + 0.37);
-		float band1 = exp(-pow((SCREEN_UV.y - band1_pos) * 9.5, 2.0));
-		float band2 = exp(-pow((SCREEN_UV.y - band2_pos) * 16.0, 2.0));
-		float tear_envelope = clamp(band1 * 0.85 + band2 * 0.55, 0.0, 1.0);
-
-		float line_id = floor(FRAGCOORD.y * 0.5);
-		float line_jitter = (hash11(line_id + floor(t * 59.94) * 13.7) - 0.5) * 2.0;
-		float coarse_tear_id = floor(SCREEN_UV.y * 28.0);
-		float coarse_jitter = (hash11(coarse_tear_id + floor(t * 24.0) * 7.3) - 0.5) * 2.0;
-
+		// 1. Rolling horizontal sync-tear bars & multipath horizontal phase jitter (skipped when link is strong!)
+		float tear_envelope = 0.0;
 		float horiz_shift = 0.0;
-		horiz_shift += line_jitter * (0.0005 + 0.024 * glitch * glitch) * (0.35 + 0.95 * tear_envelope);
-		horiz_shift += coarse_jitter * 0.055 * breakout * step(0.32, hash11(coarse_tear_id + floor(t * 36.0)));
+		if (glitch > 0.015 || breakout > 0.005) {
+			float band1_pos = fract(t * 0.42);
+			float band2_pos = fract(-t * 0.71 + 0.37);
+			float band1 = exp(-pow((SCREEN_UV.y - band1_pos) * 9.5, 2.0));
+			float band2 = exp(-pow((SCREEN_UV.y - band2_pos) * 16.0, 2.0));
+			tear_envelope = clamp(band1 * 0.85 + band2 * 0.55, 0.0, 1.0);
+
+			float line_id = floor(FRAGCOORD.y * 0.5);
+			float line_jitter = (hash11(line_id + floor(t * 59.94) * 13.7) - 0.5) * 2.0;
+			float coarse_tear_id = floor(SCREEN_UV.y * 28.0);
+			float coarse_jitter = (hash11(coarse_tear_id + floor(t * 24.0) * 7.3) - 0.5) * 2.0;
+
+			horiz_shift += line_jitter * (0.0005 + 0.024 * glitch * glitch) * (0.35 + 0.95 * tear_envelope);
+			horiz_shift += coarse_jitter * 0.055 * breakout * step(0.32, hash11(coarse_tear_id + floor(t * 36.0)));
+		}
 
 		// 2. Optical lens barrel + NTSC horizontal chroma bleed
 		float lens_chroma = active_chroma * r2;
