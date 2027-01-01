@@ -21,16 +21,49 @@ public partial class StickOverlay : Control
     private float _rightX;
     private float _rightY;
 
-    public float BoxSize { get; set; } = 64f;
+    private float _boxSize = 64f;
+    private float _boxGap = 16f;
+    private bool _showLabels = true;
 
-    public float BoxGap { get; set; } = 16f;
+    public float BoxSize
+    {
+        get => _boxSize;
+        set
+        {
+            _boxSize = value;
+            SyncMinSize();
+        }
+    }
 
-    public bool ShowLabels { get; set; } = true;
+    public float BoxGap
+    {
+        get => _boxGap;
+        set
+        {
+            _boxGap = value;
+            SyncMinSize();
+        }
+    }
+
+    public bool ShowLabels
+    {
+        get => _showLabels;
+        set
+        {
+            _showLabels = value;
+            SyncMinSize();
+        }
+    }
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        CustomMinimumSize = new Vector2((BoxSize * 2f) + BoxGap, BoxSize + (ShowLabels ? 16f : 0f));
+        SyncMinSize();
+    }
+
+    private void SyncMinSize()
+    {
+        CustomMinimumSize = new Vector2((_boxSize * 2f) + _boxGap, _boxSize + (_showLabels ? 16f : 0f));
     }
 
     /// <summary>

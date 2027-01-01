@@ -107,13 +107,13 @@ public partial class RaceSummary : Control
         _built = true;
         Name = "RaceSummary";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
         var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(center);
         AddChild(center);
 
         var wrapper = new VBoxContainer

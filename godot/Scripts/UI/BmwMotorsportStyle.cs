@@ -473,6 +473,15 @@ public static class BmwMotorsportStyle
         return row;
     }
 
+    public static void SetFullRect(Control control)
+    {
+        control.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        control.OffsetLeft = 0f;
+        control.OffsetTop = 0f;
+        control.OffsetRight = 0f;
+        control.OffsetBottom = 0f;
+    }
+
     public static ColorRect CreateScrimOverlay(Color? color = null)
     {
         var scrim = new ColorRect
@@ -480,7 +489,7 @@ public static class BmwMotorsportStyle
             Color = color ?? ScrimDark,
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        scrim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        SetFullRect(scrim);
         return scrim;
     }
 }

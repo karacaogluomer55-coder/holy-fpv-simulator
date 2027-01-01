@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using Godot;
+using HolyFpv.Core.Input;
+using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
 using HolyFpv.Godot.Camera;
 using HolyFpv.Godot.Race;
 using HolyFpv.Godot.Simulation;
+using NumQuat = System.Numerics.Quaternion;
+using NumVec3 = System.Numerics.Vector3;
 
 namespace HolyFpv.Godot.UI;
 
@@ -68,6 +73,31 @@ public partial class MainController : Node3D
     private float _orbitAngle = 0.65f;
     private bool _freestyleGatesVisible = true;
     private bool _initialized;
+
+    // --verify-visual live GPU screenshot & FPS benchmark harness
+    private enum VisualVerifyStage
+    {
+        Inactive = 0,
+        MainMenuSettle = 1,
+        FreestyleFlightBench = 2,
+        TimeTrialFlight = 3,
+        TuningPanelSettle = 4,
+        CalibrationWizardSettle = 5,
+        PauseMenuSettle = 6,
+        Done = 7,
+    }
+
+    private VisualVerifyStage _verifyStage = VisualVerifyStage.Inactive;
+    private string _verifyScreenshotDir = string.Empty;
+    private int _verifyFrameCounter;
+    private double _verifyElapsedSec;
+    private bool _verifyFreestyleCaptured;
+    private bool _verifySkipNextFpsSample;
+    private readonly List<double> _verifyFrameTimesSec = new(1024);
+    private double _verifyDrawCallsSum;
+    private double _verifyPrimitivesSum;
+    private double _verifyObjectsSum;
+    private int _verifyPerfSampleCount;
 
     public GameScreenState CurrentState => _currentState;
 
@@ -161,6 +191,10 @@ public partial class MainController : Node3D
     public override void _Ready()
     {
         EnsureInitialized();
+        if (HasVerifyVisualArg())
+        {
+            BeginVisualVerification();
+        }
     }
 
     public override void _ExitTree()
@@ -246,6 +280,11 @@ public partial class MainController : Node3D
                 _activeFlightState == GameScreenState.FlyingTimeTrial,
                 _flightTimeSec,
                 dt);
+        }
+
+        if (_verifyStage != VisualVerifyStage.Inactive)
+        {
+            StepVisualVerification(delta);
         }
     }
 
@@ -1025,5 +1064,331 @@ public partial class MainController : Node3D
                 _raceManager.GhostEnabled = enabled;
             }
         };
+    }
+
+    // === Live GPU Visual & FPS Verification (--verify-visual) ===
+
+    private static bool HasVerifyVisualArg()
+    {
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            if (string.Equals(arg, "--verify-visual", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        foreach (string arg in OS.GetCmdlineArgs())
+        {
+            if (string.Equals(arg, "--verify-visual", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void BeginVisualVerification()
+    {
+        string projectDir = ProjectSettings.GlobalizePath("res://").TrimEnd('/', '\\');
+        _verifyScreenshotDir = Path.GetFullPath(Path.Combine(projectDir, "..", ".superpowers", "sdd", "holy-fpv-sim", "screenshots"));
+        Directory.CreateDirectory(_verifyScreenshotDir);
+
+        bool headless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+        if (!headless)
+        {
+            DisplayServer.WindowSetSize(new Vector2I(1280, 720));
+            DisplayServer.WindowSetTitle("HOLY FPV — Visual & FPS Verification");
+        }
+
+        // Enforce default Medium preset with VSync OFF so true uncapped Radeon iGPU FPS is measured
+        SimSettings benchSettings = _settingsPanel!.CurrentSettings with
+        {
+            GraphicsPreset = GraphicsQualityPreset.Medium,
+            VSyncEnabled = false,
+            FisheyeEnabled = true,
+        };
+        ApplySettings(benchSettings);
+
+        string adapterName = RenderingServer.GetVideoAdapterName();
+        string adapterVendor = RenderingServer.GetVideoAdapterVendor();
+        Vector2I winSize = headless ? new Vector2I(1280, 720) : DisplayServer.WindowGetSize();
+
+        GD.Print("[VERIFY-VISUAL] Starting live GPU visual & FPS verification");
+        GD.Print($"[VERIFY-VISUAL] DisplayServer={DisplayServer.GetName()} GPU=\"{adapterName}\" Vendor=\"{adapterVendor}\" Resolution={winSize.X}x{winSize.Y} Preset=Medium VSync=OFF");
+
+        _orbitAngle = 0.65f;
+        UpdateOrbitMenuCamera(0f);
+        _verifyStage = VisualVerifyStage.MainMenuSettle;
+        _verifyFrameCounter = 0;
+        _verifyElapsedSec = 0d;
+        _verifyFreestyleCaptured = false;
+        _verifySkipNextFpsSample = false;
+        _verifyFrameTimesSec.Clear();
+        _verifyDrawCallsSum = 0d;
+        _verifyPrimitivesSum = 0d;
+        _verifyObjectsSum = 0d;
+        _verifyPerfSampleCount = 0;
+    }
+
+    private void StepVisualVerification(double rawDelta)
+    {
+        double dt = double.IsFinite(rawDelta) && rawDelta > 0d ? rawDelta : (1d / 60d);
+
+        switch (_verifyStage)
+        {
+            case VisualVerifyStage.MainMenuSettle:
+            {
+                _verifyFrameCounter++;
+                if (_verifyFrameCounter >= 20)
+                {
+                    CaptureScreenshot("01_main_menu.png");
+
+                    // Transition to active mid-air Freestyle flight + 4-second FPS benchmark
+                    StartFreestyle();
+                    _osd!.Verbosity = OsdVerbosity.Full;
+                    _drone!.CameraRig.ViewMode = CameraViewMode.Fpv;
+                    _drone.InputBridge.SetSyntheticOverride(new StickCommand(
+                        Throttle: 0.66f,
+                        Roll: 0.08f,
+                        Pitch: -0.24f,
+                        Yaw: -0.04f,
+                        ArmSwitch: true,
+                        RequestedFlightMode: FlightMode.Angle));
+
+                    _verifyStage = VisualVerifyStage.FreestyleFlightBench;
+                    _verifyElapsedSec = 0d;
+                    _verifyFrameCounter = 0;
+                    _verifyFreestyleCaptured = false;
+                    _verifySkipNextFpsSample = true;
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.FreestyleFlightBench:
+            {
+                bool skipSample = _verifySkipNextFpsSample;
+                _verifySkipNextFpsSample = false;
+                _verifyElapsedSec += dt;
+
+                // After initial 1.3s climb, enter smooth banked cruise over Bando yard looking toward Factory & Silo
+                if (_verifyElapsedSec >= 1.3d && _verifyElapsedSec < 1.5d)
+                {
+                    _drone!.InputBridge.SetSyntheticOverride(new StickCommand(
+                        Throttle: 0.44f,
+                        Roll: -0.18f,
+                        Pitch: -0.26f,
+                        Yaw: 0.14f,
+                        ArmSwitch: true,
+                        RequestedFlightMode: FlightMode.Angle));
+                }
+
+                // Sample steady-state active mid-air 3D flight FPS over 4.0 seconds (0.6s..4.6s)
+                if (_verifyElapsedSec >= 0.6d && _verifyElapsedSec <= 4.6d && !skipSample)
+                {
+                    _verifyFrameTimesSec.Add(dt);
+                    _verifyDrawCallsSum += Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+                    _verifyPrimitivesSum += Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
+                    _verifyObjectsSum += Performance.GetMonitor(Performance.Monitor.RenderTotalObjectsInFrame);
+                    _verifyPerfSampleCount++;
+                }
+
+                // Capture mid-air Freestyle OSD screenshot around t=2.2s (after toast fades, mid-bank above yard)
+                if (!_verifyFreestyleCaptured && _verifyElapsedSec >= 2.2d)
+                {
+                    _verifyFreestyleCaptured = true;
+                    CaptureScreenshot("02_freestyle_osd.png");
+                    _verifySkipNextFpsSample = true;
+                }
+
+                if (_verifyElapsedSec >= 4.6d)
+                {
+                    ReportVisualPerfMetrics();
+                    SetupTimeTrialVisualStage();
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.TimeTrialFlight:
+            {
+                _verifyElapsedSec += dt;
+                _verifyFrameCounter++;
+
+                if (_verifyElapsedSec >= 0.25d && _verifyFrameCounter >= 12)
+                {
+                    CaptureScreenshot("03_timetrial_gates.png");
+
+                    // Clear synthetic input and open Tuning Panel over paused flight
+                    _drone!.InputBridge.SetSyntheticOverride(null);
+                    PauseFlight();
+                    OpenTuning();
+
+                    _verifyStage = VisualVerifyStage.TuningPanelSettle;
+                    _verifyFrameCounter = 0;
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.TuningPanelSettle:
+            {
+                _verifyFrameCounter++;
+                if (_verifyFrameCounter >= 12)
+                {
+                    CaptureScreenshot("04_tuning_panel.png");
+                    OpenCalibration();
+                    _verifyStage = VisualVerifyStage.CalibrationWizardSettle;
+                    _verifyFrameCounter = 0;
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.CalibrationWizardSettle:
+            {
+                _verifyFrameCounter++;
+                if (_verifyFrameCounter >= 12)
+                {
+                    CaptureScreenshot("05_calibration_wizard.png");
+                    CloseSubPanel();
+                    _verifyStage = VisualVerifyStage.PauseMenuSettle;
+                    _verifyFrameCounter = 0;
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.PauseMenuSettle:
+            {
+                _verifyFrameCounter++;
+                if (_verifyFrameCounter >= 12)
+                {
+                    CaptureScreenshot("06_pause_menu.png");
+                    _verifyStage = VisualVerifyStage.Done;
+                    GD.Print($"[VERIFY-VISUAL] COMPLETE — 6 screenshots saved to \"{_verifyScreenshotDir}\"");
+                    GetTree().Quit(0);
+                }
+
+                break;
+            }
+        }
+    }
+
+    private void SetupTimeTrialVisualStage()
+    {
+        StartTimeTrial(RaceFormat.ThreeLapRace);
+        _osd!.Verbosity = OsdVerbosity.Full;
+        _osd.ShowToast(string.Empty, 0.01f);
+
+        // Fast-forward 3-second countdown and cross Gate 0 so Gate 1 glows active Cyan LED (#00e5ff)
+        for (int s = 0; s < 31; s++)
+        {
+            _raceManager!.UpdateDronePose(_spawnTransform.Origin, _spawnTransform.Origin, Quaternion.Identity, 0.1f);
+        }
+
+        _raceManager!.UpdateDronePose(
+            new Vector3(0f, 2.5f, 14f),
+            new Vector3(0f, 2.5f, 10f),
+            Quaternion.Identity,
+            0.85f);
+
+        // Provide a live holographic Ghost drone ahead on the approach line into Cyan Gate 1
+        var ghostRot = NumQuat.CreateFromYawPitchRoll(0f, -0.32f, 0.08f);
+        var demoGhost = new GhostTrack
+        {
+            CourseId = BandoCourseData.CourseId,
+            DronePresetId = _activePreset.Id,
+            Format = RaceFormat.ThreeLapRace,
+            TotalTimeSec = 25.0f,
+            Samples =
+            {
+                new GhostSample(0.0f, new NumVec3(0.4f, 2.8f, 3.0f), ghostRot),
+                new GhostSample(0.85f, new NumVec3(0.35f, 3.05f, -1.8f), ghostRot),
+                new GhostSample(1.40f, new NumVec3(0.15f, 3.10f, -6.5f), ghostRot),
+                new GhostSample(2.20f, new NumVec3(0.0f, 3.15f, -16.0f), ghostRot),
+            },
+        };
+        _raceManager.GhostEnabled = true;
+        _raceManager.SetPreviewGhostTrack(demoGhost);
+
+        // Position drone flying cleanly toward glowing Cyan Gate 1 at (0, 3.0, -8) with Factory South bay behind
+        var approachTransform = new Transform3D(Basis.Identity, new Vector3(0f, 3.1f, 2.2f));
+        _drone!.Freeze = false;
+        _drone.ResetToSpawn(approachTransform);
+        _drone.LinearVelocity = new Vector3(0f, 0.2f, -11.5f);
+        _prevDronePos = approachTransform.Origin;
+        _drone.CameraRig.ViewMode = CameraViewMode.Fpv;
+        _drone.InputBridge.SetSyntheticOverride(new StickCommand(
+            Throttle: 0.44f,
+            Roll: 0.05f,
+            Pitch: -0.32f,
+            Yaw: 0f,
+            ArmSwitch: true,
+            RequestedFlightMode: FlightMode.Angle));
+
+        _verifyStage = VisualVerifyStage.TimeTrialFlight;
+        _verifyElapsedSec = 0d;
+        _verifyFrameCounter = 0;
+    }
+
+    private void CaptureScreenshot(string fileName)
+    {
+        string path = Path.Combine(_verifyScreenshotDir, fileName);
+        Image? img = GetViewport().GetTexture()?.GetImage();
+        if (img is null)
+        {
+            GD.PrintErr($"[VERIFY-VISUAL] Failed to grab viewport image for {fileName}.");
+            return;
+        }
+
+        Error err = img.SavePng(path);
+        if (err != Error.Ok)
+        {
+            GD.PrintErr($"[VERIFY-VISUAL] SavePng failed for {fileName}: {err}");
+            return;
+        }
+
+        GD.Print($"[VERIFY-VISUAL] Saved {fileName} ({img.GetWidth()}x{img.GetHeight()}) -> {path}");
+    }
+
+    private void ReportVisualPerfMetrics()
+    {
+        if (_verifyFrameTimesSec.Count == 0)
+        {
+            GD.PrintErr("[VERIFY-VISUAL] No frame samples collected during active flight.");
+            return;
+        }
+
+        double totalSec = 0d;
+        double maxDt = 0d;
+        double minDt = double.MaxValue;
+        foreach (double dt in _verifyFrameTimesSec)
+        {
+            totalSec += dt;
+            if (dt > maxDt) maxDt = dt;
+            if (dt < minDt) minDt = dt;
+        }
+
+        var sorted = new List<double>(_verifyFrameTimesSec);
+        sorted.Sort();
+        int p99Idx = Math.Clamp((int)Math.Ceiling(sorted.Count * 0.99d) - 1, 0, sorted.Count - 1);
+        double p99Dt = sorted[p99Idx];
+
+        double avgDt = totalSec / _verifyFrameTimesSec.Count;
+        double avgFps = avgDt > 0d ? (1d / avgDt) : 0d;
+        double p1LowFps = p99Dt > 0d ? (1d / p99Dt) : 0d;
+        double minFps = maxDt > 0d ? (1d / maxDt) : 0d;
+        double maxFps = minDt > 0d ? (1d / minDt) : 0d;
+
+        double avgDrawCalls = _verifyPerfSampleCount > 0 ? (_verifyDrawCallsSum / _verifyPerfSampleCount) : 0d;
+        double avgPrimitives = _verifyPerfSampleCount > 0 ? (_verifyPrimitivesSum / _verifyPerfSampleCount) : 0d;
+        double avgObjects = _verifyPerfSampleCount > 0 ? (_verifyObjectsSum / _verifyPerfSampleCount) : 0d;
+
+        GD.Print(string.Create(
+            CultureInfo.InvariantCulture,
+            $"[VERIFY-VISUAL] PERF (4.0s active mid-air 3D flight, Medium preset): Frames={_verifyFrameTimesSec.Count} Duration={totalSec:F2}s AvgFPS={avgFps:F1} 1%LowFPS={p1LowFps:F1} MinFPS={minFps:F1} MaxFPS={maxFps:F1} AvgFrameMs={avgDt * 1000d:F2}ms P99FrameMs={p99Dt * 1000d:F2}ms DrawCalls={avgDrawCalls:F0} Primitives={avgPrimitives:F0} Objects={avgObjects:F0}"));
     }
 }

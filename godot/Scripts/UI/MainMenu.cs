@@ -72,7 +72,7 @@ public partial class MainMenu : Control
         _built = true;
         Name = "MainMenu";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         // Subtle left-side dark column backing so live 3D drone shines on the right

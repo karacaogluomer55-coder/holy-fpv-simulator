@@ -45,13 +45,13 @@ public partial class PauseMenu : Control
         _built = true;
         Name = "PauseMenu";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
         var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(center);
         AddChild(center);
 
         var cardWrapper = new VBoxContainer

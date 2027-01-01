@@ -522,15 +522,15 @@ public partial class CalibrationWizard : Control
         _built = true;
         Name = "CalibrationWizard";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
         var margin = new MarginContainer();
-        margin.SetAnchorsPreset(LayoutPreset.FullRect);
-        margin.AddThemeConstantOverride("margin_left", 42);
-        margin.AddThemeConstantOverride("margin_right", 42);
+        BmwMotorsportStyle.SetFullRect(margin);
+        margin.AddThemeConstantOverride("margin_left", 48);
+        margin.AddThemeConstantOverride("margin_right", 48);
         margin.AddThemeConstantOverride("margin_top", 24);
         margin.AddThemeConstantOverride("margin_bottom", 24);
         AddChild(margin);

@@ -235,6 +235,19 @@ public partial class RaceCourseManager : Node3D
         return result;
     }
 
+    public void SetPreviewGhostTrack(GhostTrack? track)
+    {
+        EnsureInitialized();
+        ActiveGhostTrack = track;
+        if (_ghostVisual is not null)
+        {
+            _ghostVisual.SetGhostTrack(ActiveGhostTrack);
+            _ghostVisual.UpdateTime(Session.ElapsedSec);
+        }
+
+        UpdateGhostVisibility();
+    }
+
     public Transform3D GetSpawnTransform()
     {
         var origin = new Vector3(Course.SpawnPosition.X, SpawnDeckClearanceY, Course.SpawnPosition.Z);

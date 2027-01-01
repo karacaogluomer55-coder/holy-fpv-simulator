@@ -29,7 +29,7 @@ public partial class FpvCameraRig : Node3D
     private const float ChaseFovDeg = 82f;
     private const float ChaseSnapDistanceM = 12f;
 
-    private static readonly Vector3 FpvNoseLocalOffset = new(0f, 0.035f, -0.06f);
+    private static readonly Vector3 FpvNoseLocalOffset = new(0f, 0.052f, -0.095f);
     private static readonly Vector3 DefaultLosOrigin = new(0f, 1.8f, 22.5f);
 
     private CameraViewMode _viewMode = CameraViewMode.Fpv;
@@ -314,7 +314,11 @@ public partial class FpvCameraRig : Node3D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Color = Colors.White,
             };
-            _lensRect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            _lensRect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            _lensRect.OffsetLeft = 0f;
+            _lensRect.OffsetTop = 0f;
+            _lensRect.OffsetRight = 0f;
+            _lensRect.OffsetBottom = 0f;
             _lensLayer.AddChild(_lensRect);
         }
 
