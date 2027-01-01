@@ -8,7 +8,7 @@
 
 **Tech Stack:** Godot 4 (.NET / C#), .NET SDK (`11.0.101` installed; library targeting compatible TFM verified in Task 1), xUnit, Blender 5.3 (via Blender MCP), GLSL/Godot Shaders, Git + GitHub.
 
-**Spec:** [2027-01-01-holy-fpv-sim-design.md](file:///C:/Users/karac/Desktop/Holy%20freestyle_fpv%20simulater/docs/superpowers/specs/2027-01-01-holy-fpv-sim-design.md)
+**Spec:** [2027-01-01-holy-fpv-sim-design.md](../specs/2027-01-01-holy-fpv-sim-design.md)
 
 ## Global Constraints
 
