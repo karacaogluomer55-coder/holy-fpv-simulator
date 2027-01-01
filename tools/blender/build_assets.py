@@ -243,6 +243,8 @@ def create_palette() -> dict[str, bpy.types.Material]:
         "distant_mountain": make_material("DistantMountain", "#525b64", metallic=0.0, roughness=0.95),
         "distant_valley": make_material("DistantValleySlope", "#3b493c", metallic=0.0, roughness=0.96),
         "distant_industry": make_material("DistantIndustry", "#343942", metallic=0.18, roughness=0.86),
+        # v4.0 World Polish materials
+        "dry_weed": make_material("DryWeedFoliage", "#5b6438", metallic=0.0, roughness=0.88),
     }
 
 
@@ -3773,6 +3775,282 @@ def build_builder_neon_ring(pal: dict[str, bpy.types.Material]):
 
 
 # ==============================================================================
+# Asset 25: prop_abandoned_truck.glb (~7.8m x 2.5m x 3.0m Flatbed Cargo Truck)
+# ==============================================================================
+
+def build_prop_abandoned_truck(pal: dict[str, bpy.types.Material]):
+    """
+    Weathered abandoned industrial flatbed cargo truck (X: -1.25..+1.25 [2.5m], Y: 0..3.0m, Z: -3.9..+3.9 [7.8m],
+    facing -Z). Features open fly-through cab window frames, hood & grille, heavy steel chassis/bumper,
+    weathered timber flatbed deck with vertical stake rails, exhaust stack & 6 rugged rubber wheels.
+    Strictly material-merged (<= 4 materials/draw calls, < 2,500 tris, clean UVs).
+    """
+    mb = MeshBuilder("Prop_Abandoned_Truck")
+    m_rust = pal["rust_steel"]       # RustedSteel (upgraded with rust PBR by BandoMapColliders)
+    m_dark = pal["dark_steel"]       # WeatheredSteelDark (chassis, bumper, rims, grille, stakes)
+    m_wood = pal["wood_floor"]       # ContainerFloor (upgraded with wood PBR by BandoMapColliders)
+    m_tire = pal["rubber_tire"]      # RubberTire (matte dark rubber)
+
+    # --- 1. Heavy twin steel ladder chassis rails & crossmembers (Z: -3.85..+3.85, Y: 0.56..0.82) ---
+    for sx in (-0.52, +0.52):
+        mb.add_box_bounds(sx - 0.08, sx + 0.08, 0.56, 0.82, -3.72, +3.72, m_dark)
+    for cz in (-3.55, -2.05, -0.55, +1.05, +2.45, +3.60):
+        mb.add_box((0.0, 0.68, cz), (1.06, 0.16, 0.14), m_dark)
+
+    # Front & rear steel channel bumpers + tow shackles
+    mb.add_box((0.0, 0.62, -3.82), (2.42, 0.30, 0.16), m_dark)
+    mb.add_box((0.0, 0.68, +3.82), (2.34, 0.24, 0.14), m_dark)
+    for sx in (-0.72, +0.72):
+        mb.add_box((sx, 0.58, -3.90), (0.14, 0.10, 0.08), m_rust)
+
+    # Axles & leaf springs + cylindrical fuel tank slung under cab side
+    for az in (-2.45, +2.05):
+        mb.add_cylinder((0.0, 0.52, az), 0.10, 0.10, 2.08, m_dark, segments=8, axis_g="X", smooth=True)
+    mb.add_cylinder((-0.94, 0.66, -0.55), 0.24, 0.24, 1.15, m_dark, segments=10, axis_g="Z", smooth=True)
+
+    # --- 2. Wheels: 2 front singles + 4 dual rear tires (radius = 0.52m, flush at Y = 0.0!) ---
+    wheel_specs = [
+        (-1.05, -2.45, 0.30),
+        (+1.05, -2.45, 0.30),
+        (-1.07, +2.05, 0.26),
+        (-0.76, +2.05, 0.26),
+        (+0.76, +2.05, 0.26),
+        (+1.07, +2.05, 0.26),
+    ]
+    for wx, wz, width in wheel_specs:
+        mb.add_cylinder((wx, 0.52, wz), 0.52, 0.52, width, m_tire, segments=14, axis_g="X", smooth=True)
+        # Inner steel wheel rim & lug hub
+        rim_x = wx + (0.02 if wx > 0 else -0.02)
+        mb.add_cylinder((rim_x, 0.52, wz), 0.28, 0.28, width + 0.02, m_dark, segments=10, axis_g="X", smooth=True)
+
+    # --- 3. Engine Hood, Front Fenders & Radiator Grille (Z: -3.72..-2.15) ---
+    # Main engine hood box (slightly tapered feel via stepped hood crown)
+    mb.add_box_bounds(-0.74, +0.74, 0.82, 1.88, -3.68, -2.15, m_rust)
+    mb.add_box_bounds(-0.62, +0.62, 1.88, 1.98, -3.62, -2.15, m_rust)
+    # Front radiator grille recess & 4 horizontal steel grille slats + twin headlight buckets
+    mb.add_box((0.0, 1.38, -3.71), (1.16, 0.82, 0.08), m_dark)
+    for gy in (1.08, 1.28, 1.48, 1.68):
+        mb.add_box((0.0, gy, -3.75), (1.08, 0.055, 0.04), m_rust)
+    for sx in (-0.98, +0.98):
+        # Front wheel fenders curving over front tires
+        mb.add_box((sx, 1.18, -2.52), (0.50, 0.14, 1.35), m_rust)
+        mb.add_box((sx, 0.92, -3.38), (0.48, 0.58, 0.42), m_rust)
+        mb.add_box((sx, 1.00, -3.60), (0.28, 0.22, 0.06), m_dark)  # Headlight housing
+        # Entry step running board under cab door
+        mb.add_box((sx, 0.54, -1.45), (0.36, 0.07, 1.18), m_dark)
+
+    # --- 4. Open-Window Truck Cab (Z: -2.15..-0.55, X: -1.16..+1.16, Y: 0.82..2.98) ---
+    # Cab floor & dashboard cowl
+    mb.add_box_bounds(-1.14, +1.14, 0.82, 1.02, -2.15, -0.55, m_rust)
+    mb.add_box_bounds(-1.14, +1.14, 1.02, 1.72, -2.15, -1.78, m_rust)  # Lower firewall / dash bulkhead
+    # Lower side doors (Y: 1.02..1.72) — leaving open side window frames above Y=1.72..2.68!
+    mb.add_box_bounds(-1.16, -1.04, 1.02, 1.72, -2.15, -0.55, m_rust)
+    mb.add_box_bounds(+1.04, +1.16, 1.02, 1.72, -2.15, -0.55, m_rust)
+    # Lower rear cab wall (Y: 1.02..1.84) — leaving open rear cab window above Y=1.84..2.66!
+    mb.add_box_bounds(-1.16, +1.16, 1.02, 1.84, -0.68, -0.55, m_rust)
+    # 4 corner cab pillars (A-pillars at Z=-2.08 slightly raked, B-pillars at Z=-0.62)
+    for sx in (-1.08, +1.08):
+        mb.add_beam((sx, 1.70, -2.10), (sx, 2.74, -1.94), 0.12, 0.12, m_rust)  # Front A-pillar
+        mb.add_box((sx, 2.24, -0.62), (0.14, 1.08, 0.14), m_rust)              # Rear B-pillar
+    # Center windshield divider mullion (classic split-windshield vintage cargo truck)
+    mb.add_beam((0.0, 1.72, -2.10), (0.0, 2.74, -1.94), 0.07, 0.07, m_dark)
+    # Cab roof header & sun visor (Y: 2.70..2.98m)
+    mb.add_box_bounds(-1.16, +1.16, 2.70, 2.94, -1.98, -0.55, m_rust)
+    mb.add_box_bounds(-1.04, +1.04, 2.94, 3.00, -1.90, -0.64, m_rust)
+    mb.add_box((0.0, 2.70, -2.14), (2.26, 0.07, 0.34), m_dark, rot_g_deg=(-16.0, 0.0, 0.0))  # Sun visor
+    # Interior bench seat backrest & steering column (visible through open cab windows!)
+    mb.add_box((0.0, 1.24, -0.92), (1.82, 0.22, 0.56), m_dark)
+    mb.add_box((0.0, 1.60, -0.76), (1.82, 0.56, 0.16), m_dark)
+    mb.add_beam((-0.55, 1.32, -1.84), (-0.55, 1.78, -1.46), 0.06, 0.06, m_dark)
+    # Tall vertical exhaust stack pipe right behind passenger cab corner
+    mb.add_cylinder((+1.16, 1.92, -0.44), 0.065, 0.065, 2.25, m_dark, segments=8, axis_g="Y", smooth=True)
+    # Side mirror brackets
+    for sx in (-1.0, +1.0):
+        mb.add_box((sx * 1.24, 2.15, -1.98), (0.20, 0.04, 0.04), m_dark)
+        mb.add_box((sx * 1.32, 2.15, -1.98), (0.04, 0.34, 0.18), m_dark)
+
+    # --- 5. Flatbed Cargo Deck & Weathered Stake Rails (Z: -0.35..+3.85, X: -1.24..+1.24) ---
+    # Steel perimeter flatbed apron frame (Y: 0.96..1.14)
+    mb.add_box_bounds(-1.24, +1.24, 0.96, 1.14, -0.35, +3.85, m_dark)
+    # Weathered timber plank cargo deck inset on top (Y: 1.12..1.20)
+    mb.add_box_bounds(-1.18, +1.18, 1.12, 1.20, -0.30, +3.80, m_wood)
+    # Steel headboard headache rack directly behind cab (Y: 1.18..2.65, Z = -0.30)
+    for hx in (-1.16, -0.58, 0.0, +0.58, +1.16):
+        mb.add_box((hx, 1.92, -0.30), (0.08, 1.48, 0.08), m_dark)
+    for hy in (1.58, 2.08, 2.62):
+        mb.add_box((0.0, hy, -0.30), (2.40, 0.08, 0.08), m_dark)
+
+    # Vertical flatbed stakes & slatted side rails (one rear-right rail slightly askew for abandoned character!)
+    stake_zs = (-0.22, +0.76, +1.76, +2.76, +3.74)
+    for sx in (-1.19, +1.19):
+        for sz in stake_zs:
+            mb.add_box((sx, 1.66, sz), (0.07, 1.04, 0.07), m_dark)
+    # Left side 3 continuous horizontal wooden sideboards
+    for ry in (1.42, 1.74, 2.06):
+        mb.add_box((-1.15, ry, +1.76), (0.05, 0.16, 4.02), m_wood)
+    # Right side horizontal sideboards (middle plank slightly sagging for abandoned look)
+    mb.add_box((+1.15, 1.42, +1.76), (0.05, 0.16, 4.02), m_wood)
+    mb.add_box((+1.15, 1.70, +1.28), (0.05, 0.16, 2.95), m_wood, rot_g_deg=(2.8, 0.0, 0.0))
+    mb.add_box((+1.15, 2.06, +0.76), (0.05, 0.16, 1.98), m_wood)
+
+    # Rear mudflaps behind rear dual tires
+    for sx in (-0.92, +0.92):
+        mb.add_box((sx, 0.62, +2.78), (0.58, 0.62, 0.04), m_tire)
+
+    finalize_merged_by_material([mb], prefix="Prop_Abandoned_Truck", uv_scale=0.5)
+
+
+# ==============================================================================
+# Asset 26: prop_perimeter_shed.glb (~10m x 6m x 4.2m Industrial Outbuilding)
+# ==============================================================================
+
+def build_prop_perimeter_shed(pal: dict[str, bpy.types.Material]):
+    """
+    Rusted corrugated steel industrial guard shack / perimeter outbuilding
+    (X: -5.0..+5.0 [10.0m], Z: -3.0..+3.0 [6.0m], Y: 0..4.2m slanted mono-pitch roof).
+    Features concrete plinth, ribbed corrugated steel walls, open front doorway (+Z) with canopy awning,
+    open side window frame (+X) & exposed dark steel roof fascia.
+    Strictly material-merged (<= 3 materials/draw calls, < 1,200 tris, clean UVs).
+    """
+    mb = MeshBuilder("Prop_Perimeter_Shed")
+    m_rust = pal["megafactory_rust"]  # RustSteel (upgraded with rust_corrugated PBR)
+    m_dark = pal["dark_steel"]        # WeatheredSteelDark (roof fascia, door/window frames, awning)
+    m_conc = pal["concrete_dark"]     # ConcreteDark (foundation plinth, upgraded with concrete PBR)
+
+    # 1. Concrete foundation slab plinth (10.2m x 6.2m x 0.26m, Y: 0..0.26)
+    mb.add_box_bounds(-5.10, +5.10, 0.0, 0.26, -3.10, +3.10, m_conc)
+
+    # Slanted roof height function: front (+Z = +3.0) sits at Y = 3.92m, back (-Z = -3.0) sits at Y = 3.24m
+    def roof_y_at_z(z: float) -> float:
+        t = (z + 3.0) / 6.0  # 0 at back (-3), 1 at front (+3)
+        return 3.24 + t * 0.68
+
+    wall_t = 0.22
+    y_bot = 0.26
+
+    # 2. Rear solid wall (Z = -3.0..-2.78, Y = 0.26..3.26)
+    mb.add_box_bounds(-4.95, +4.95, y_bot, 3.26, -3.00, -3.00 + wall_t, m_rust)
+
+    # 3. Front wall (Z = +2.78..+3.00, Y = 0.26..3.92) with open doorway X in [-0.95, +0.95], Y in [0.26, 2.66]
+    mb.add_box_bounds(-4.95, -0.95, y_bot, 3.92, +3.00 - wall_t, +3.00, m_rust)
+    mb.add_box_bounds(+0.95, +4.95, y_bot, 3.92, +3.00 - wall_t, +3.00, m_rust)
+    mb.add_box_bounds(-0.95, +0.95, 2.66, 3.92, +3.00 - wall_t, +3.00, m_rust)  # Doorway lintel
+    # Steel doorframe trim & overhead doorway weather canopy awning
+    mb.add_box((-1.00, 1.46, +2.90), (0.10, 2.42, 0.28), m_dark)
+    mb.add_box((+1.00, 1.46, +2.90), (0.10, 2.42, 0.28), m_dark)
+    mb.add_box((0.0, 2.70, +2.90), (2.14, 0.12, 0.28), m_dark)
+    mb.add_box((0.0, 2.94, +3.48), (2.55, 0.08, 1.05), m_dark, rot_g_deg=(12.0, 0.0, 0.0))
+    for sx in (-1.05, +1.05):
+        mb.add_beam((sx, 2.55, +3.00), (sx, 2.86, +3.85), 0.05, 0.05, m_dark)
+
+    # 4. Left solid sloped wall (X = -4.95..-4.73) built via ZY profile extrusion so top meets slanted roof cleanly
+    left_profile = [(-3.00, y_bot), (+3.00, y_bot), (+3.00, 3.92), (-3.00, 3.24)]
+    mb.add_profile_x(left_profile, -4.95, -4.95 + wall_t, m_rust)
+
+    # 5. Right sloped wall (X = +4.73..+4.95) with open rectangular window frame Z in [-0.85, +0.85], Y in [1.35, 2.45]
+    # Back pier Z[-3.00..-0.85], front pier Z[+0.85..+3.00], sill below 1.35, header above 2.45
+    mb.add_profile_x([(-3.00, y_bot), (-0.85, y_bot), (-0.85, roof_y_at_z(-0.85)), (-3.00, 3.24)], +4.95 - wall_t, +4.95, m_rust)
+    mb.add_profile_x([(+0.85, y_bot), (+3.00, y_bot), (+3.00, 3.92), (+0.85, roof_y_at_z(+0.85))], +4.95 - wall_t, +4.95, m_rust)
+    mb.add_box_bounds(+4.95 - wall_t, +4.95, y_bot, 1.35, -0.85, +0.85, m_rust)
+    mb.add_profile_x([(-0.85, 2.45), (+0.85, 2.45), (+0.85, roof_y_at_z(+0.85)), (-0.85, roof_y_at_z(-0.85))], +4.95 - wall_t, +4.95, m_rust)
+    # Dark steel window frame trim & sill
+    mb.add_box((+4.86, 1.32, 0.0), (0.30, 0.08, 1.82), m_dark)
+    mb.add_box((+4.86, 2.48, 0.0), (0.28, 0.08, 1.82), m_dark)
+    mb.add_box((+4.86, 1.90, -0.88), (0.28, 1.18, 0.08), m_dark)
+    mb.add_box((+4.86, 1.90, +0.88), (0.28, 1.18, 0.08), m_dark)
+
+    # 6. Bold vertical exterior steel corner columns & structural pilaster ribs for crisp industrial silhouette
+    for sx in (-4.96, +4.96):
+        mb.add_box((sx, 1.76, -3.00), (0.18, 3.04, 0.18), m_dark)
+        mb.add_box((sx, 2.09, +3.00), (0.18, 3.68, 0.18), m_dark)
+    for rx in (-3.20, -1.60, +1.60, +3.20):
+        mb.add_box((rx, 1.76, -3.04), (0.10, 2.98, 0.08), m_dark)
+        mb.add_box((rx, 2.09, +3.04), (0.10, 3.64, 0.08), m_dark)
+    # Exterior electrical breaker box & conduit beside front doorway
+    mb.add_box((+2.15, 1.62, +3.08), (0.58, 0.78, 0.22), m_dark)
+
+    # 7. Slanted corrugated mono-pitch steel roof with 0.42m overhang & fascia rim (peak ~4.18m)
+    roof_pitch_deg = -math.degrees(math.atan2(0.68, 6.0))  # Slopes up toward +Z
+    roof_len = math.hypot(6.85, 0.78)
+    mb.add_box((0.0, 3.66, 0.0), (10.75, 0.14, roof_len), m_rust, rot_g_deg=(roof_pitch_deg, 0.0, 0.0))
+    # 5 bold raised standing-seam roof ribs
+    for sx in (-4.8, -2.4, 0.0, +2.4, +4.8):
+        mb.add_box((sx, 3.76, 0.0), (0.12, 0.10, roof_len + 0.04), m_dark, rot_g_deg=(roof_pitch_deg, 0.0, 0.0))
+    # Front & rear dark steel gutter fascia strips
+    mb.add_box((0.0, 4.02, +3.44), (10.82, 0.22, 0.12), m_dark)
+    mb.add_box((0.0, 3.24, -3.44), (10.82, 0.22, 0.12), m_dark)
+
+    finalize_merged_by_material([mb], prefix="Prop_Perimeter_Shed", uv_scale=0.35)
+
+
+# ==============================================================================
+# Asset 27: prop_weed_cluster.glb (Organic Industrial Dry Grass / Weed Patch)
+# ==============================================================================
+
+def build_prop_weed_cluster(pal: dict[str, bpy.types.Material]):
+    """
+    Organic crossed-blade industrial dry grass/weed tuft patch (~2.2m x 0.85m x 2.2m) for fence lines,
+    concrete curb edges & factory foundation crevices. Strictly 1 double-sided material, < 240 tris!
+    """
+    mat = pal["dry_weed"]
+    mat.use_backface_culling = False  # Exports glTF doubleSided: true for thin organic grass blades
+
+    mb = MeshBuilder("Prop_Weed_Cluster")
+    idx = mb.mat_idx(mat)
+
+    def add_arched_blade(ox: float, oz: float, yaw_deg: float, height: float, width: float, lean: float):
+        """Build a 2-segment tapered, arching grass/weed blade (3 tris per blade, organic silhouette)."""
+        yaw = math.radians(yaw_deg)
+        # Blade forward lean direction in XZ & perpendicular width axis
+        fx, fz = math.sin(yaw), math.cos(yaw)
+        rx, rz = math.cos(yaw), -math.sin(yaw)
+
+        hw0 = width * 0.50
+        hw1 = width * 0.34
+        y1 = height * 0.52
+        lean1 = lean * 0.36
+        lean2 = lean
+
+        # 5 vertices: base left/right, mid left/right (arched), pointed tip
+        v_bl = mb.bm.verts.new(g2b(ox - rx * hw0, 0.0, oz - rz * hw0))
+        v_br = mb.bm.verts.new(g2b(ox + rx * hw0, 0.0, oz + rz * hw0))
+        v_ml = mb.bm.verts.new(g2b(ox + fx * lean1 - rx * hw1, y1, oz + fz * lean1 - rz * hw1))
+        v_mr = mb.bm.verts.new(g2b(ox + fx * lean1 + rx * hw1, y1, oz + fz * lean1 + rz * hw1))
+        v_tip = mb.bm.verts.new(g2b(ox + fx * lean2, height, oz + fz * lean2))
+
+        f0 = mb.bm.faces.new((v_bl, v_br, v_mr, v_ml))
+        f1 = mb.bm.faces.new((v_ml, v_mr, v_tip))
+        for f in (f0, f1):
+            f.material_index = idx
+            f.smooth = True
+
+    # 4 deterministic organic sub-tufts arranged in an irregular ~2.2m x 0.85m x 2.2m patch (48 blades = 144 tris!)
+    tufts = [
+        (0.00, -0.10, 14, 0.72, 0.15),
+        (-0.62, +0.36, 12, 0.62, 0.13),
+        (+0.62, -0.44, 12, 0.66, 0.14),
+        (+0.14, +0.62, 10, 0.54, 0.12),
+    ]
+    seed_i = 0
+    for tx, tz, count, base_h, base_w in tufts:
+        for k in range(count):
+            seed_i += 1
+            # Deterministic pseudo-variation (zero random state drift across runs!)
+            frac = ((seed_i * 73) % 97) / 97.0
+            frac2 = ((seed_i * 41) % 89) / 89.0
+            ang = (360.0 * k / count) + (frac - 0.5) * 26.0
+            rad_off = 0.06 + frac2 * 0.28
+            ox = tx + math.sin(math.radians(ang)) * rad_off
+            oz = tz + math.cos(math.radians(ang)) * rad_off
+            h = base_h * (0.72 + 0.46 * frac)
+            w = base_w * (0.80 + 0.40 * frac2)
+            lean = h * (0.36 + 0.36 * frac2)
+            add_arched_blade(ox, oz, ang, h, w, lean)
+
+    finalize_merged_by_material([mb], prefix="Prop_Weed_Cluster", uv_scale=1.5)
+
+
+# ==============================================================================
 # Main Pipeline Runner
 # ==============================================================================
 
@@ -3806,6 +4084,10 @@ ASSETS = [
     ("builder_neon_ring.glb", build_builder_neon_ring),
     # v3.0 Outdoor 360° Valley Horizon Ring (1)
     ("bando_horizon_ring.glb", build_bando_horizon_ring),
+    # v3.1 Outdoor & Interior World Polish Props (3)
+    ("prop_abandoned_truck.glb", build_prop_abandoned_truck),
+    ("prop_perimeter_shed.glb", build_prop_perimeter_shed),
+    ("prop_weed_cluster.glb", build_prop_weed_cluster),
 ]
 
 V2_ASSET_NAMES = {
@@ -3829,13 +4111,22 @@ V3_ASSET_NAMES = {
     "bando_horizon_ring.glb",
 }
 
+V31_ASSET_NAMES = {
+    "prop_abandoned_truck.glb",
+    "prop_perimeter_shed.glb",
+    "prop_weed_cluster.glb",
+}
+
 
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     only_v2 = "--only-v2" in sys.argv
     only_v3 = "--only-v3" in sys.argv
+    only_v31 = "--only-v31" in sys.argv or "--only-v4" in sys.argv
     render_v3 = "--render-v3-previews" in sys.argv
-    if only_v3:
+    if only_v31:
+        selected = [(f, fn) for f, fn in ASSETS if f in V31_ASSET_NAMES]
+    elif only_v3:
         selected = [(f, fn) for f, fn in ASSETS if f in V3_ASSET_NAMES]
     elif only_v2:
         selected = [(f, fn) for f, fn in ASSETS if f in V2_ASSET_NAMES]
@@ -3977,6 +4268,21 @@ def main():
                 errors.append("builder_slalom_flag.glb: missing FlagClothMaterial")
             if info["tris"] >= 2500:
                 errors.append(f"{filename}: {info['tris']} tris exceeds 2,500 prop budget!")
+        elif filename == "prop_abandoned_truck.glb":
+            if info["tris"] >= 2500:
+                errors.append(f"prop_abandoned_truck.glb: {info['tris']} tris exceeds < 2,500 budget!")
+            if len(info["materials"]) > 4 or info["surfaces"] > 4:
+                errors.append(f"prop_abandoned_truck.glb: {len(info['materials'])} mats / {info['surfaces']} surfs exceeds <= 4 budget!")
+        elif filename == "prop_perimeter_shed.glb":
+            if info["tris"] >= 1200:
+                errors.append(f"prop_perimeter_shed.glb: {info['tris']} tris exceeds < 1,200 budget!")
+            if len(info["materials"]) > 3 or info["surfaces"] > 3:
+                errors.append(f"prop_perimeter_shed.glb: {len(info['materials'])} mats / {info['surfaces']} surfs exceeds <= 3 budget!")
+        elif filename == "prop_weed_cluster.glb":
+            if info["tris"] >= 240:
+                errors.append(f"prop_weed_cluster.glb: {info['tris']} tris exceeds < 240 budget!")
+            if len(info["materials"]) != 1 or info["surfaces"] != 1:
+                errors.append(f"prop_weed_cluster.glb: expected 1 mat/surf, got {len(info['materials'])}/{info['surfaces']}!")
 
         print(
             f"[EXPORTED] {info['file']:<30} | {info['bytes']:>7} B | {info['tris']:>5} tris | "
@@ -3992,7 +4298,7 @@ def main():
     print(f"Total unique asset triangles ({len(results)} GLBs): {total_unique_tris:,}")
 
     by_name = {r["file"]: r["tris"] for r in results}
-    if not only_v2 and not only_v3 and "bando_factory_hall.glb" in by_name:
+    if not only_v2 and not only_v3 and not only_v31 and "bando_factory_hall.glb" in by_name:
         map_est_tris = (
             by_name["bando_factory_hall.glb"]
             + by_name.get("bando_horizon_ring.glb", 0)

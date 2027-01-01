@@ -26,6 +26,11 @@
 [ext_resource type="PackedScene" path="res://Assets/Models/prop_chainlink_fence.glb" id="24_fence"]
 [ext_resource type="Shader" path="res://Assets/Shaders/realistic_sky.gdshader" id="25_skyshader"]
 [ext_resource type="PackedScene" path="res://Assets/Models/bando_horizon_ring.glb" id="26_horizon"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_abandoned_truck.glb" id="27_truck"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_perimeter_shed.glb" id="28_shed"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_weed_cluster.glb" id="29_weed"]
+[ext_resource type="Shader" path="res://Assets/Shaders/skylight_godray.gdshader" id="30_godrayshader"]
+[ext_resource type="Script" path="res://Scripts/Maps/OverheadPowerCables.cs" id="31_cablescript"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("25_skyshader")
@@ -182,6 +187,34 @@ size = Vector3(0.55, 18, 5.8)
 
 [sub_resource type="BoxOccluder3D" id="BoxOccluder3D_SiloCore"]
 size = Vector3(4.8, 34, 4.8)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_GodRay"]
+shader = ExtResource("30_godrayshader")
+shader_parameter/beam_color = Color(1, 0.8, 0.48, 1)
+shader_parameter/beam_intensity = 0.22
+shader_parameter/edge_power = 2.4
+shader_parameter/streak_strength = 0.34
+shader_parameter/shimmer_speed = 0.08
+shader_parameter/near_fade_start = 2.5
+shader_parameter/near_fade_end = 10.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_GodRayWest"]
+top_radius = 4.6
+bottom_radius = 8.4
+height = 22.5
+radial_segments = 24
+rings = 4
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_GodRayMain"]
+top_radius = 5.4
+bottom_radius = 9.2
+height = 22.5
+radial_segments = 24
+rings = 4
+cap_top = false
+cap_bottom = false
 
 [node name="BandoFactory" type="Node3D"]
 
@@ -549,6 +582,105 @@ transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, -1
 
 [node name="Tree_N2" parent="StaticObstacles" instance=ExtResource("23_tree")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, -90)
+
+[node name="AbandonedTruck_SW" parent="StaticObstacles" instance=ExtResource("27_truck")]
+transform = Transform3D(-0.788011, 0, -0.615661, 0, 1, 0, 0.615661, 0, -0.788011, -34, 0, -6)
+
+[node name="PerimeterShed_West" parent="StaticObstacles" instance=ExtResource("28_shed")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -82, 0, 12)
+
+[node name="PerimeterShed_East" parent="StaticObstacles" instance=ExtResource("28_shed")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 82, 0, -68)
+
+[node name="WorldPolishDecor" type="Node3D" parent="."]
+
+[node name="Weeds" type="Node3D" parent="WorldPolishDecor"]
+
+[node name="Weed_FenceW1" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(1.15, 0, 0, 0, 1.1, 0, 0, 0, 1.15, -44.2, 0, 8.5)
+
+[node name="Weed_FenceW2" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1.0, 0, 0.5, 0, 0.866025, -44.2, 0, 20.5)
+
+[node name="Weed_FenceW3" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(-0.5, 0, 0.866025, 0, 1.2, 0, -0.866025, 0, -0.5, -44.2, 0, 29.0)
+
+[node name="Weed_FenceS1" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1.05, 0, -0.707107, 0, 0.707107, -18.5, 0, 61.0)
+
+[node name="Weed_FenceS2" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(-0.707107, 0, 0.707107, 0, 1.15, 0, -0.707107, 0, -0.707107, 24.0, 0, 61.0)
+
+[node name="Weed_FenceE1" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0, 0, 1.1, 0, 1.0, 0, -1.1, 0, 0, 71.0, 0, -5.0)
+
+[node name="Weed_FenceE2" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1.2, 0, -0.34202, 0, 0.939693, 71.0, 0, 7.0)
+
+[node name="Weed_FactorySW" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(1.25, 0, 0, 0, 1.15, 0, 0, 0, 1.25, -15.5, 0, -26.8)
+
+[node name="Weed_FactorySE" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(-0.866025, 0, -0.5, 0, 1.1, 0, 0.5, 0, -0.866025, 15.5, 0, -26.8)
+
+[node name="Weed_TruckFront" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.95, 0, 0.32, 0, 0.95, 0, -0.32, 0, 0.95, -31.2, 0, -9.8)
+
+[node name="Weed_TruckRear" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(-0.34, 0, 0.94, 0, 1.12, 0, -0.94, 0, -0.34, -37.5, 0, -2.5)
+
+[node name="Weed_SiloBase" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.5, 0, -0.866025, 0, 1.05, 0, 0.866025, 0, 0.5, 38.5, 0, -25.8)
+
+[node name="Weed_BarrierW" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(0.8, 0, 0.6, 0, 0.92, 0, -0.6, 0, 0.8, -29.2, 0, 41.2)
+
+[node name="Weed_BarrierS" parent="WorldPolishDecor/Weeds" instance=ExtResource("29_weed")]
+transform = Transform3D(-0.6, 0, 0.8, 0, 0.96, 0, -0.8, 0, -0.6, 23.5, 0, 23.2)
+
+[node name="DistantTrees" type="Node3D" parent="WorldPolishDecor"]
+
+[node name="DistantTree_W1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(1.18, 0, 0.42, 0, 1.25, 0, -0.42, 0, 1.18, -74, 0, -14)
+
+[node name="DistantTree_W2" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(0.95, 0, -0.78, 0, 1.18, 0, 0.78, 0, 0.95, -76, 0, 28)
+
+[node name="DistantTree_SW1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(-0.62, 0, 1.12, 0, 1.3, 0, -1.12, 0, -0.62, -66, 0, 64)
+
+[node name="DistantTree_S1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(1.15, 0, -0.35, 0, 1.22, 0, 0.35, 0, 1.15, -14, 0, 82)
+
+[node name="DistantTree_SE1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(0.84, 0, 0.92, 0, 1.28, 0, -0.92, 0, 0.84, 66, 0, 62)
+
+[node name="DistantTree_E1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(-0.45, 0, 1.18, 0, 1.25, 0, -1.18, 0, -0.45, 92, 0, 10)
+
+[node name="DistantTree_NE1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(1.08, 0, -0.68, 0, 1.32, 0, 0.68, 0, 1.08, 92, 0, -40)
+
+[node name="DistantTree_N1" parent="WorldPolishDecor/DistantTrees" instance=ExtResource("23_tree")]
+transform = Transform3D(0.75, 0, 1.05, 0, 1.35, 0, -1.05, 0, 0.75, 56, 0, -86)
+
+[node name="SkylightGodRays" type="Node3D" parent="WorldPolishDecor"]
+
+[node name="GodRay_WestBoiler" type="MeshInstance3D" parent="WorldPolishDecor/SkylightGodRays"]
+transform = Transform3D(0.9368, -0.339, 0.0836, 0.3498, 0.908, -0.2239, 0, 0.239, 0.9692, -31.2, 10.2, -61.5)
+cast_shadow = 0
+material_override = SubResource("ShaderMaterial_GodRay")
+mesh = SubResource("CylinderMesh_GodRayWest")
+
+[node name="GodRay_MainHall" type="MeshInstance3D" parent="WorldPolishDecor/SkylightGodRays"]
+transform = Transform3D(0.9368, -0.339, 0.0836, 0.3498, 0.908, -0.2239, 0, 0.239, 0.9692, 5.8, 10.2, -51.0)
+cast_shadow = 0
+material_override = SubResource("ShaderMaterial_GodRay")
+mesh = SubResource("CylinderMesh_GodRayMain")
+
+[node name="PowerCables" type="MeshInstance3D" parent="WorldPolishDecor"]
+cast_shadow = 0
+script = ExtResource("31_cablescript")
 
 [node name="PerimeterAndLandmarks" type="Node3D" parent="."]
 

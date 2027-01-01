@@ -36,6 +36,7 @@ public partial class AtmosphereController : Node
     private readonly List<Light3D> _interiorFillLights = new();
     private readonly List<ReflectionProbe> _reflectionProbes = new();
     private readonly List<ShaderMaterial> _wetGroundMaterials = new();
+    private readonly List<MeshInstance3D> _skylightGodRays = new();
 
     private WorldEnvironment? _worldEnv;
     private DirectionalLight3D? _sunLight;
@@ -150,6 +151,7 @@ public partial class AtmosphereController : Node
 
         ApplyTimeOfDayLighting(timeOfDay, env, skyShaderMat, skyProcMat);
         ApplyQualityTier(quality, timeOfDay, renderScaleMode, env, viewport ?? (IsInsideTree() ? GetViewport() : null));
+        ApplySkylightGodRays(timeOfDay, quality);
 
         if (timeOfDayChanged)
         {
@@ -735,11 +737,80 @@ public partial class AtmosphereController : Node
             DisableShadowsRecursive(horizonRing);
         }
 
+        // Configure v4.0 WorldPolishDecor (shadowless weeds/distant trees/cables + skylight sunbeam god-rays)
+        _skylightGodRays.Clear();
+        Node? worldPolish = mapRoot.GetNodeOrNull<Node>("WorldPolishDecor");
+        if (worldPolish is not null)
+        {
+            DisableShadowsRecursive(worldPolish);
+
+            Node? weeds = worldPolish.GetNodeOrNull<Node>("Weeds");
+            if (weeds is not null)
+            {
+                ConfigureVisibilityRangeRecursive(weeds, 95f);
+            }
+
+            Node? distantTrees = worldPolish.GetNodeOrNull<Node>("DistantTrees");
+            if (distantTrees is not null)
+            {
+                ConfigureVisibilityRangeRecursive(distantTrees, 180f);
+            }
+
+            Node? godRays = worldPolish.GetNodeOrNull<Node>("SkylightGodRays");
+            if (godRays is not null)
+            {
+                CollectNodesRecursive(godRays, _skylightGodRays);
+            }
+        }
+
         _reflectionProbes.Clear();
         CollectNodesRecursive(mapRoot, _reflectionProbes);
 
         _wetGroundMaterials.Clear();
         CollectWetGroundMaterialsRecursive(mapRoot);
+    }
+
+    private void ApplySkylightGodRays(TimeOfDayPreset timeOfDay, GraphicsQualityPreset quality)
+    {
+        if (_skylightGodRays.Count == 0)
+        {
+            return;
+        }
+
+        bool showBeams = timeOfDay != TimeOfDayPreset.NightNeon && quality != GraphicsQualityPreset.Low;
+        float intensity = timeOfDay == TimeOfDayPreset.OvercastWet ? 0.065f : 0.22f;
+        Color color = timeOfDay == TimeOfDayPreset.OvercastWet
+            ? new Color(0.76f, 0.84f, 0.94f)
+            : new Color(1.0f, 0.80f, 0.48f);
+
+        foreach (MeshInstance3D beam in _skylightGodRays)
+        {
+            if (!GodotObject.IsInstanceValid(beam))
+            {
+                continue;
+            }
+
+            beam.Visible = showBeams;
+            if (beam.MaterialOverride is ShaderMaterial sm && GodotObject.IsInstanceValid(sm))
+            {
+                sm.SetShaderParameter("beam_intensity", intensity);
+                sm.SetShaderParameter("beam_color", color);
+            }
+        }
+    }
+
+    private static void ConfigureVisibilityRangeRecursive(Node root, float rangeEndM)
+    {
+        if (root is GeometryInstance3D geom)
+        {
+            geom.VisibilityRangeEnd = rangeEndM;
+            geom.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
+        }
+
+        foreach (Node child in root.GetChildren())
+        {
+            ConfigureVisibilityRangeRecursive(child, rangeEndM);
+        }
     }
 
     private static void DisableShadowsRecursive(Node root)
