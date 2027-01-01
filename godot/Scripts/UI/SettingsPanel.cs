@@ -3,6 +3,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Godot;
+using HolyFpv.Core.Video;
+using HolyFpv.Godot.Maps;
 
 namespace HolyFpv.Godot.UI;
 
@@ -11,11 +13,16 @@ public enum GraphicsQualityPreset
     Low = 0,
     Medium = 1,
     High = 2,
+    Ultra = 3,
 }
 
 public sealed record SimSettings
 {
-    public GraphicsQualityPreset GraphicsPreset { get; init; } = GraphicsQualityPreset.Medium;
+    public GraphicsQualityPreset GraphicsPreset { get; init; } = GraphicsQualityPreset.High;
+    public TimeOfDayPreset TimeOfDay { get; init; } = TimeOfDayPreset.GoldenHour;
+    public VideoFeedMode VideoMode { get; init; } = VideoFeedMode.AnalogVtx;
+    public float AnalogStaticScale { get; init; } = 1.0f;
+
     public bool FisheyeEnabled { get; init; } = true;
     public bool VSyncEnabled { get; init; } = false;
 
@@ -29,7 +36,8 @@ public sealed record SimSettings
 }
 
 /// <summary>
-/// Graphics quality (Low/Medium/High tuned for Vega 8 iGPU), FPV lens shader, VSync,
+/// Forward+ Graphics quality (Low/Medium/High/Ultra), Time of Day (Golden Hour / Overcast Wet / Night Neon),
+/// FPV Video Feed (Analog 5.8G / Digital HD / Clean + Static Scale), lens shader, VSync,
 /// procedural audio mixer volumes, and KBM mouse sensitivity settings persisted to user://settings.json.
 /// </summary>
 public partial class SettingsPanel : Control
@@ -50,7 +58,17 @@ public partial class SettingsPanel : Control
     private Button? _lowChip;
     private Button? _medChip;
     private Button? _highChip;
+    private Button? _ultraChip;
     private Label? _presetDescLabel;
+
+    private Button? _goldenChip;
+    private Button? _overcastChip;
+    private Button? _nightChip;
+
+    private Button? _analogChip;
+    private Button? _digitalChip;
+    private Button? _cleanChip;
+    private HSlider? _analogStaticSlider;
 
     private CheckButton? _fisheyeToggle;
     private CheckButton? _vsyncToggle;
@@ -112,6 +130,31 @@ public partial class SettingsPanel : Control
         }
     }
 
+    public void SetTimeOfDay(TimeOfDayPreset timeOfDay, bool persist = false)
+    {
+        EnsureBuilt();
+        _settings = _settings with { TimeOfDay = timeOfDay };
+        SyncControlsFromSettings();
+        SettingsChanged?.Invoke(_settings);
+        if (persist)
+        {
+            SaveToDisk();
+        }
+    }
+
+    public void SetVideoSettings(VideoFeedMode mode, float? analogStaticScale = null, bool persist = false)
+    {
+        EnsureBuilt();
+        float scale = analogStaticScale.HasValue ? Math.Clamp(analogStaticScale.Value, 0f, 1.5f) : _settings.AnalogStaticScale;
+        _settings = Sanitize(_settings with { VideoMode = mode, AnalogStaticScale = scale });
+        SyncControlsFromSettings();
+        SettingsChanged?.Invoke(_settings);
+        if (persist)
+        {
+            SaveToDisk();
+        }
+    }
+
     public void SaveToDisk()
     {
         if (string.IsNullOrWhiteSpace(_settingsPath))
@@ -136,63 +179,48 @@ public partial class SettingsPanel : Control
     }
 
     /// <summary>
-    /// Applies the active Graphics Quality Preset dynamically to DirectionalLight3D, WorldEnvironment,
-    /// Viewport MSAA/FXAA/3D render scale, and DisplayServer VSync.
+    /// Applies the active Forward+ Graphics Quality Preset, Time of Day, and DisplayServer VSync
+    /// via <see cref="AtmosphereController"/> when available (with direct fallback otherwise).
     /// </summary>
     public static void ApplyGraphicsAndDisplay(
         SimSettings settings,
         DirectionalLight3D? sunLight,
         WorldEnvironment? worldEnv,
-        Viewport? viewport)
+        Viewport? viewport,
+        AtmosphereController? atmosphere = null)
     {
-        bool shadows;
-        bool glow;
-        Viewport.Msaa msaa;
-        Viewport.ScreenSpaceAAEnum ssaa;
-        float renderScale;
-
-        switch (settings.GraphicsPreset)
+        if (atmosphere is not null && GodotObject.IsInstanceValid(atmosphere))
         {
-            case GraphicsQualityPreset.Low:
-                shadows = false;
-                glow = false;
-                msaa = Viewport.Msaa.Disabled;
-                ssaa = Viewport.ScreenSpaceAAEnum.Disabled;
-                renderScale = 0.75f;
-                break;
-
-            case GraphicsQualityPreset.High:
-                shadows = true;
-                glow = true;
-                msaa = Viewport.Msaa.Msaa4X;
-                ssaa = Viewport.ScreenSpaceAAEnum.Fxaa;
-                renderScale = 1.0f;
-                break;
-
-            default: // Medium (60-120 FPS iGPU baseline)
-                shadows = true;
-                glow = true;
-                msaa = Viewport.Msaa.Disabled;
-                ssaa = Viewport.ScreenSpaceAAEnum.Fxaa;
-                renderScale = 1.0f;
-                break;
+            atmosphere.Apply(settings.GraphicsPreset, settings.TimeOfDay, viewport);
         }
-
-        if (sunLight is not null && GodotObject.IsInstanceValid(sunLight))
+        else
         {
-            sunLight.ShadowEnabled = shadows;
-        }
+            bool shadows = settings.GraphicsPreset != GraphicsQualityPreset.Low;
+            bool glow = settings.GraphicsPreset != GraphicsQualityPreset.Low;
+            Viewport.Msaa msaa = settings.GraphicsPreset == GraphicsQualityPreset.Ultra
+                ? Viewport.Msaa.Msaa2X
+                : Viewport.Msaa.Disabled;
+            Viewport.ScreenSpaceAAEnum ssaa = settings.GraphicsPreset == GraphicsQualityPreset.Low
+                ? Viewport.ScreenSpaceAAEnum.Disabled
+                : Viewport.ScreenSpaceAAEnum.Fxaa;
+            float renderScale = settings.GraphicsPreset == GraphicsQualityPreset.Low ? 0.75f : 1.0f;
 
-        if (worldEnv?.Environment is not null)
-        {
-            worldEnv.Environment.GlowEnabled = glow;
-        }
+            if (sunLight is not null && GodotObject.IsInstanceValid(sunLight))
+            {
+                sunLight.ShadowEnabled = shadows;
+            }
 
-        if (viewport is not null && GodotObject.IsInstanceValid(viewport))
-        {
-            viewport.Msaa3D = msaa;
-            viewport.ScreenSpaceAA = ssaa;
-            viewport.Scaling3DScale = renderScale;
+            if (worldEnv?.Environment is not null)
+            {
+                worldEnv.Environment.GlowEnabled = glow;
+            }
+
+            if (viewport is not null && GodotObject.IsInstanceValid(viewport))
+            {
+                viewport.Msaa3D = msaa;
+                viewport.ScreenSpaceAA = ssaa;
+                viewport.Scaling3DScale = renderScale;
+            }
         }
 
         bool headless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
@@ -220,6 +248,7 @@ public partial class SettingsPanel : Control
         _suppressUiEvents = true;
 
         SyncPresetChips();
+        _analogStaticSlider!.Value = _settings.AnalogStaticScale;
         _fisheyeToggle!.ButtonPressed = _settings.FisheyeEnabled;
         _vsyncToggle!.ButtonPressed = _settings.VSyncEnabled;
         _masterSlider!.Value = _settings.MasterVolume * 100f;
@@ -237,17 +266,33 @@ public partial class SettingsPanel : Control
         BmwMotorsportStyle.ApplyChipSelectedStyle(_lowChip!, _settings.GraphicsPreset == GraphicsQualityPreset.Low);
         BmwMotorsportStyle.ApplyChipSelectedStyle(_medChip!, _settings.GraphicsPreset == GraphicsQualityPreset.Medium);
         BmwMotorsportStyle.ApplyChipSelectedStyle(_highChip!, _settings.GraphicsPreset == GraphicsQualityPreset.High);
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_ultraChip!, _settings.GraphicsPreset == GraphicsQualityPreset.Ultra);
+
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_goldenChip!, _settings.TimeOfDay == TimeOfDayPreset.GoldenHour);
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_overcastChip!, _settings.TimeOfDay == TimeOfDayPreset.OvercastWet);
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_nightChip!, _settings.TimeOfDay == TimeOfDayPreset.NightNeon);
+
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_analogChip!, _settings.VideoMode == VideoFeedMode.AnalogVtx);
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_digitalChip!, _settings.VideoMode == VideoFeedMode.DigitalHd);
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_cleanChip!, _settings.VideoMode == VideoFeedMode.Clean);
+
+        _analogStaticSlider!.Editable = _settings.VideoMode == VideoFeedMode.AnalogVtx;
 
         _presetDescLabel!.Text = _settings.GraphicsPreset switch
         {
-            GraphicsQualityPreset.Low => "LOW: 75% 3D Scale, Shadows OFF, Glow OFF — Max FPS on integrated graphics.",
-            GraphicsQualityPreset.High => "HIGH: 100% 3D Scale, Shadows ON, Glow ON, 4x MSAA + FXAA.",
-            _ => "MEDIUM (RECOMMENDED): 100% 3D Scale, Shadows ON, Glow ON, FXAA — Tuned for 60–120 FPS.",
+            GraphicsQualityPreset.Low => "LOW: 75% 3D Scale, Shadows OFF, Glow/SSR/SSAO/Volumetric OFF — Max FPS.",
+            GraphicsQualityPreset.Medium => "MEDIUM: 100% Scale, 2-Split Shadows, SSAO, ACES Glow, FXAA, Probes.",
+            GraphicsQualityPreset.Ultra => "ULTRA: Forward+ SSR + SSAO + Volumetric Fog + SDFGI + 2x MSAA.",
+            _ => "HIGH (DEFAULT): Forward+ SSR Wet Puddles + SSAO + Volumetric Fog + 4-Split Shadows.",
         };
     }
 
     private static SimSettings Sanitize(SimSettings s) => s with
     {
+        GraphicsPreset = Enum.IsDefined(s.GraphicsPreset) ? s.GraphicsPreset : GraphicsQualityPreset.High,
+        TimeOfDay = Enum.IsDefined(s.TimeOfDay) ? s.TimeOfDay : TimeOfDayPreset.GoldenHour,
+        VideoMode = Enum.IsDefined(s.VideoMode) ? s.VideoMode : VideoFeedMode.AnalogVtx,
+        AnalogStaticScale = float.IsFinite(s.AnalogStaticScale) ? Math.Clamp(s.AnalogStaticScale, 0f, 1.5f) : 1.0f,
         MasterVolume = float.IsFinite(s.MasterVolume) ? Math.Clamp(s.MasterVolume, 0f, 1f) : 0.85f,
         MotorVolume = float.IsFinite(s.MotorVolume) ? Math.Clamp(s.MotorVolume, 0f, 1f) : 0.80f,
         WindVolume = float.IsFinite(s.WindVolume) ? Math.Clamp(s.WindVolume, 0f, 1f) : 0.55f,
@@ -276,7 +321,7 @@ public partial class SettingsPanel : Control
 
         var wrapper = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(680f, 0f),
+            CustomMinimumSize = new Vector2(720f, 0f),
         };
         wrapper.AddThemeConstantOverride("separation", 0);
         center.AddChild(wrapper);
@@ -289,37 +334,93 @@ public partial class SettingsPanel : Control
             BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 16));
         wrapper.AddChild(card);
 
-        var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 8);
-        card.AddChild(col);
+        var outerCol = new VBoxContainer();
+        outerCol.AddThemeConstantOverride("separation", 8);
+        card.AddChild(outerCol);
 
         var headerRow = new HBoxContainer();
-        col.AddChild(headerRow);
-        var title = BmwMotorsportStyle.CreateHeadingLabel("GRAPHICS, AUDIO & KBM SETTINGS", 22, BmwMotorsportStyle.InkWhite);
+        outerCol.AddChild(headerRow);
+        var title = BmwMotorsportStyle.CreateHeadingLabel("GRAPHICS, ATMOSPHERE, VIDEO & AUDIO", 21, BmwMotorsportStyle.InkWhite);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         headerRow.AddChild(title);
 
-        col.AddChild(new HSeparator());
+        outerCol.AddChild(new HSeparator());
 
-        // GRAPHICS
-        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("GRAPHICS & DISPLAY"));
+        var scroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0f, 495f),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        outerCol.AddChild(scroll);
+
+        var col = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        col.AddThemeConstantOverride("separation", 8);
+        scroll.AddChild(col);
+
+        // GRAPHICS QUALITY (4 TIERS)
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("FORWARD+ GRAPHICS QUALITY"));
 
         var presetRow = new HBoxContainer();
         presetRow.AddThemeConstantOverride("separation", 8);
         col.AddChild(presetRow);
 
-        _lowChip = BmwMotorsportStyle.CreateSelectableChip("LOW", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }), 36f);
-        _medChip = BmwMotorsportStyle.CreateSelectableChip("MEDIUM", true, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }), 36f);
-        _highChip = BmwMotorsportStyle.CreateSelectableChip("HIGH", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }), 36f);
+        _lowChip = BmwMotorsportStyle.CreateSelectableChip("LOW", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }), 34f);
+        _medChip = BmwMotorsportStyle.CreateSelectableChip("MEDIUM", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }), 34f);
+        _highChip = BmwMotorsportStyle.CreateSelectableChip("HIGH", true, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }), 34f);
+        _ultraChip = BmwMotorsportStyle.CreateSelectableChip("ULTRA", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Ultra }), 34f);
         _lowChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _medChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _highChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _ultraChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         presetRow.AddChild(_lowChip);
         presetRow.AddChild(_medChip);
         presetRow.AddChild(_highChip);
+        presetRow.AddChild(_ultraChip);
 
         _presetDescLabel = BmwMotorsportStyle.CreateSubtleLabel("", 12, BmwMotorsportStyle.MutedText);
         col.AddChild(_presetDescLabel);
+
+        // TIME OF DAY
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("TIME OF DAY & WEATHER"));
+
+        var todRow = new HBoxContainer();
+        todRow.AddThemeConstantOverride("separation", 8);
+        col.AddChild(todRow);
+
+        _goldenChip = BmwMotorsportStyle.CreateSelectableChip("GOLDEN HOUR", true, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.GoldenHour }), 34f);
+        _overcastChip = BmwMotorsportStyle.CreateSelectableChip("OVERCAST WET", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.OvercastWet }), 34f);
+        _nightChip = BmwMotorsportStyle.CreateSelectableChip("NIGHT NEON", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.NightNeon }), 34f);
+        _goldenChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _overcastChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _nightChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        todRow.AddChild(_goldenChip);
+        todRow.AddChild(_overcastChip);
+        todRow.AddChild(_nightChip);
+
+        // FPV VIDEO FEED
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("FPV GOGGLE VIDEO FEED (5.8 GHZ VTX)"));
+
+        var videoRow = new HBoxContainer();
+        videoRow.AddThemeConstantOverride("separation", 8);
+        col.AddChild(videoRow);
+
+        _analogChip = BmwMotorsportStyle.CreateSelectableChip("ANALOG 5.8G", true, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.AnalogVtx }), 34f);
+        _digitalChip = BmwMotorsportStyle.CreateSelectableChip("DIGITAL HD", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.DigitalHd }), 34f);
+        _cleanChip = BmwMotorsportStyle.CreateSelectableChip("CLEAN", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.Clean }), 34f);
+        _analogChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _digitalChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _cleanChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        videoRow.AddChild(_analogChip);
+        videoRow.AddChild(_digitalChip);
+        videoRow.AddChild(_cleanChip);
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Analog Static Scale", 0.0f, 1.5f, 0.05f, "0.00",
+            v => UpdateSetting(s => s with { AnalogStaticScale = v }),
+            out _analogStaticSlider, out _));
 
         _fisheyeToggle = new CheckButton { Text = "FPV FISHEYE LENS SHADER (BARREL DISTORTION + SPEED VIGNETTE)", ButtonPressed = true };
         _fisheyeToggle.Toggled += pressed => UpdateSetting(s => s with { FisheyeEnabled = pressed });
@@ -354,11 +455,11 @@ public partial class SettingsPanel : Control
         _invertPitchToggle.Toggled += pressed => UpdateSetting(s => s with { InvertMousePitch = pressed });
         col.AddChild(_invertPitchToggle);
 
-        col.AddChild(new HSeparator());
+        outerCol.AddChild(new HSeparator());
 
         var footerRow = new HBoxContainer();
         footerRow.AddThemeConstantOverride("separation", 10);
-        col.AddChild(footerRow);
+        outerCol.AddChild(footerRow);
 
         var resetBtn = BmwMotorsportStyle.CreateSecondaryButton("RESET DEFAULTS", () =>
         {

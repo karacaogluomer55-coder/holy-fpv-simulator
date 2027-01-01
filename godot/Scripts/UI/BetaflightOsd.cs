@@ -5,6 +5,7 @@ using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
+using HolyFpv.Core.Video;
 using HolyFpv.Godot.Camera;
 using HolyFpv.Godot.Simulation;
 
@@ -45,6 +46,7 @@ public partial class BetaflightOsd : Control
 
     // Bottom-left
     private VBoxContainer? _bottomLeftBox;
+    private Label? _rssiLabel;
     private Label? _voltageLabel;
     private Label? _currentThrottleLabel;
 
@@ -169,6 +171,16 @@ public partial class BetaflightOsd : Control
         _altitudeLabel!.Text = $"ALT  {OsdFormatter.FormatAltitudeM(altitudeM)}";
 
         // Bottom-Left
+        VtxSignalState vtx = drone.CurrentVtxSignal;
+        _rssiLabel!.Text = OsdFormatter.FormatRssi(vtx.RssiPercent, vtx.ChannelLabel);
+        OsdAlertLevel rssiLevel = OsdFormatter.EvaluateRssiSeverity(vtx.RssiPercent);
+        _rssiLabel.AddThemeColorOverride("font_color", rssiLevel switch
+        {
+            OsdAlertLevel.Critical => BmwMotorsportStyle.SemanticDanger,
+            OsdAlertLevel.Warning => BmwMotorsportStyle.SemanticWarning,
+            _ => BmwMotorsportStyle.InkWhite,
+        });
+
         _voltageLabel!.Text = OsdFormatter.FormatVoltage(tel.BatteryVoltage, tel.CellVoltage);
         OsdAlertLevel battLevel = OsdFormatter.GetBatteryAlertLevel(tel.CellVoltage, drone.InfiniteBattery);
         _voltageLabel.AddThemeColorOverride("font_color", battLevel switch
@@ -204,7 +216,11 @@ public partial class BetaflightOsd : Control
         }
 
         // Center Alert Banner
-        OsdAlert? primaryAlert = OsdFormatter.GetPrimaryAlert(tel, drone.InfiniteBattery, drone.DamageEnabled);
+        OsdAlert? primaryAlert = OsdFormatter.GetPrimaryAlert(
+            tel,
+            drone.InfiniteBattery,
+            drone.DamageEnabled,
+            isRssiCritical: vtx.IsSignalCritical);
         if (primaryAlert.HasValue)
         {
             _alertLabel!.Visible = true;
@@ -287,6 +303,7 @@ public partial class BetaflightOsd : Control
         _altitudeLabel!.Visible = full;
 
         _bottomLeftBox!.Visible = showAny;
+        _rssiLabel!.Visible = showAny;
         _currentThrottleLabel!.Visible = full;
 
         _bottomRightBox!.Visible = showAny;
@@ -437,8 +454,10 @@ public partial class BetaflightOsd : Control
         _bottomLeftBox.AddThemeConstantOverride("separation", 3);
         overlayRoot.AddChild(_bottomLeftBox);
 
+        _rssiLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Left, BmwMotorsportStyle.InkWhite);
         _voltageLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Left, BmwMotorsportStyle.InkWhite);
         _currentThrottleLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Left, BmwMotorsportStyle.BodyText);
+        _bottomLeftBox.AddChild(_rssiLabel);
         _bottomLeftBox.AddChild(_voltageLabel);
         _bottomLeftBox.AddChild(_currentThrottleLabel);
 

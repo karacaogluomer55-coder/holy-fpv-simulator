@@ -5,7 +5,9 @@ using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
+using HolyFpv.Core.Video;
 using HolyFpv.Godot.Camera;
+using HolyFpv.Godot.Maps;
 using HolyFpv.Godot.Race;
 using HolyFpv.Godot.Simulation;
 using HolyFpv.Godot.UI;
@@ -840,12 +842,164 @@ public partial class HeadlessSimTest : Node3D
 
         GD.Print("[PASS] Check 9: Main.tscn boot, Pausable DroneRig/BandoFactory mid-air freeze verified across 10 ticks, Review Focus #5 KBM zeroing & focus-out, PauseMenu shortcuts, direct-flight sub-panel pause, mid-Time-Trial UNRANKED sync, 3 presets, OSD/Cam cycling, and Low/Medium/High graphics verified.");
 
+        // Check 10: Forward+ AtmosphereController (4 quality tiers + 3 TimeOfDay presets)
+        //           & 3D concrete wall VTX occlusion RSSI drop + Clean zero-static + ResetToSpawn 99% restore
+        if (!RunCheck10AtmosphereAndVtxOcclusion(main))
+        {
+            return;
+        }
+
         main.QueueFree();
         _main = null;
         GetTree().Paused = false;
         _phase = TestPhase.Done;
         GD.Print("ALL HEADLESS SIM TESTS PASSED");
         GetTree().Quit(0);
+    }
+
+    private bool RunCheck10AtmosphereAndVtxOcclusion(MainController main)
+    {
+        AtmosphereController? atmo = main.Atmosphere;
+        if (atmo is null)
+        {
+            Fail("Check 10 FAILED: AtmosphereController missing from BandoFactory.tscn.");
+            return false;
+        }
+
+        if (atmo.DiscoveredReflectionProbeCount < 2 || atmo.DiscoveredNightLightCount < 4)
+        {
+            Fail($"Check 10 FAILED: Expected >=2 ReflectionProbes and >=4 NightLights, got probes={atmo.DiscoveredReflectionProbeCount}, nightLights={atmo.DiscoveredNightLightCount}.");
+            return false;
+        }
+
+        // 1. Cycle all 4 GraphicsQualityPreset tiers (Low, Medium, High, Ultra)
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.Low);
+        if (main.WorldEnv?.Environment is null
+            || main.WorldEnv.Environment.SsrEnabled
+            || main.WorldEnv.Environment.SsaoEnabled
+            || main.WorldEnv.Environment.VolumetricFogEnabled
+            || main.WorldEnv.Environment.SdfgiEnabled)
+        {
+            Fail("Check 10 FAILED: Low quality tier did not disable SSR/SSAO/VolumetricFog/SDFGI.");
+            return false;
+        }
+
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.Medium);
+        if (main.WorldEnv.Environment.SsrEnabled
+            || !main.WorldEnv.Environment.SsaoEnabled
+            || main.WorldEnv.Environment.VolumetricFogEnabled
+            || main.WorldEnv.Environment.SdfgiEnabled)
+        {
+            Fail("Check 10 FAILED: Medium quality tier flags unexpected.");
+            return false;
+        }
+
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.High);
+        if (!main.WorldEnv.Environment.SsrEnabled
+            || !main.WorldEnv.Environment.SsaoEnabled
+            || !main.WorldEnv.Environment.VolumetricFogEnabled
+            || main.WorldEnv.Environment.SdfgiEnabled)
+        {
+            Fail("Check 10 FAILED: High quality tier did not enable SSR/SSAO/VolumetricFog (with SDFGI off).");
+            return false;
+        }
+
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.Ultra);
+        if (!main.WorldEnv.Environment.SsrEnabled
+            || !main.WorldEnv.Environment.SsaoEnabled
+            || !main.WorldEnv.Environment.VolumetricFogEnabled
+            || !main.WorldEnv.Environment.SdfgiEnabled)
+        {
+            Fail("Check 10 FAILED: Ultra quality tier did not enable SSR/SSAO/VolumetricFog/SDFGI.");
+            return false;
+        }
+
+        // 2. Cycle all 3 TimeOfDayPreset modes (GoldenHour, OvercastWet, NightNeon)
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.High);
+        main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
+        if (atmo.NightLightsEnabled || atmo.ActivePuddleWetness < 0.4f)
+        {
+            Fail($"Check 10 FAILED: GoldenHour state invalid (nightLights={atmo.NightLightsEnabled}, wetness={atmo.ActivePuddleWetness:F2}).");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.OvercastWet);
+        if (atmo.NightLightsEnabled || atmo.ActivePuddleWetness < 0.85f)
+        {
+            Fail($"Check 10 FAILED: OvercastWet state invalid (nightLights={atmo.NightLightsEnabled}, wetness={atmo.ActivePuddleWetness:F2}).");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.NightNeon);
+        if (!atmo.NightLightsEnabled)
+        {
+            Fail("Check 10 FAILED: NightNeon did not enable NightLights.");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
+
+        // 3. 3D Concrete Wall VTX Occlusion RSSI drop + Clean zero-static + ResetToSpawn 99% restore
+        main.StartFreestyle();
+        main.ApplyVideoSettings(VideoFeedMode.AnalogVtx, 1.0f);
+
+        DroneRig drone = main.Drone;
+        Transform3D spawnTf = main.RaceManager.GetSpawnTransform();
+        drone.ResetToSpawn(spawnTf);
+
+        // Clear line-of-sight on Launchpad
+        VtxSignalState clearSig = drone.RefreshVtxSignalNow(0.05f);
+        if (drone.LastVtxOccluderCount != 0 || clearSig.RssiPercent < 92f)
+        {
+            Fail($"Check 10 FAILED: Clear LOS on launchpad expected 0 occluders & RSSI >= 92%, got occ={drone.LastVtxOccluderCount}, rssi={clearSig.RssiPercent:F1}%.");
+            return false;
+        }
+
+        // Move drone behind the solid Bando Factory Hall South concrete wall pier (X in [-15, -8], Z = -27.5)
+        // PilotPosition is at (0, 2.03, 20); ray to (-16, 3.8, -42) crosses Z=-27.5 at X=-12.26, Y=3.39 (solid concrete!)
+        drone.GlobalPosition = new Vector3(-16f, 3.8f, -42f);
+        VtxSignalState occludedSig = clearSig;
+        for (int s = 0; s < 12; s++)
+        {
+            occludedSig = drone.RefreshVtxSignalNow(0.05f);
+        }
+
+        int occludedHitCount = drone.LastVtxOccluderCount;
+        if (occludedHitCount < 1 || occludedSig.RssiPercent >= clearSig.RssiPercent - 15f)
+        {
+            Fail($"Check 10 FAILED: Concrete wall occlusion expected >=1 occluder and RSSI drop >=15% (clear={clearSig.RssiPercent:F1}%, occluded={occludedSig.RssiPercent:F1}%, occ={occludedHitCount}).");
+            return false;
+        }
+
+        if (occludedSig.StaticIntensity <= 0.10f)
+        {
+            Fail($"Check 10 FAILED: Expected elevated AnalogVtx static behind wall, got {occludedSig.StaticIntensity:F3}.");
+            return false;
+        }
+
+        // Clean mode MUST output exact 0f static/glitch/chroma/breakout even while deeply occluded
+        main.ApplyVideoSettings(VideoFeedMode.Clean, 1.0f);
+        VtxSignalState cleanSig = drone.RefreshVtxSignalNow(0.05f);
+        if (cleanSig.StaticIntensity != 0f
+            || cleanSig.RollingGlitch != 0f
+            || cleanSig.ChromaBleed != 0f
+            || cleanSig.ImpactBreakout != 0f)
+        {
+            Fail($"Check 10 FAILED: Clean video mode must output zero analog artifacts, got static={cleanSig.StaticIntensity}, glitch={cleanSig.RollingGlitch}, chroma={cleanSig.ChromaBleed}, breakout={cleanSig.ImpactBreakout}.");
+            return false;
+        }
+
+        // Restore AnalogVtx and call ResetToSpawn -> must restore 99% RSSI & 0 occluders immediately!
+        main.ApplyVideoSettings(VideoFeedMode.AnalogVtx, 1.0f);
+        drone.ResetToSpawn(spawnTf);
+        if (drone.LastVtxOccluderCount != 0 || drone.CurrentVtxSignal.RssiPercent < 98.5f)
+        {
+            Fail($"Check 10 FAILED: ResetToSpawn did not restore 99% RSSI (occ={drone.LastVtxOccluderCount}, rssi={drone.CurrentVtxSignal.RssiPercent:F1}%).");
+            return false;
+        }
+
+        GD.Print($"[PASS] Check 10: AtmosphereController (Low/Medium/High/Ultra + GoldenHour/OvercastWet/NightNeon, {atmo.DiscoveredReflectionProbeCount} probes, {atmo.DiscoveredNightLightCount} night lights) & 3D wall VTX occlusion (LOS={clearSig.RssiPercent:F1}% -> Wall={occludedSig.RssiPercent:F1}% [{occludedHitCount} occ], Clean=0 static, Reset={drone.CurrentVtxSignal.RssiPercent:F1}%) verified.");
+        return true;
     }
 
     private void Fail(string reason)

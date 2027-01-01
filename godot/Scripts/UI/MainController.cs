@@ -8,7 +8,9 @@ using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
+using HolyFpv.Core.Video;
 using HolyFpv.Godot.Camera;
+using HolyFpv.Godot.Maps;
 using HolyFpv.Godot.Race;
 using HolyFpv.Godot.Simulation;
 using NumQuat = System.Numerics.Quaternion;
@@ -41,6 +43,7 @@ public partial class MainController : Node3D
     private readonly List<float> _currentRunLapTimes = new();
 
     private Node3D? _mapInstance;
+    private AtmosphereController? _atmosphere;
     private RaceCourseManager? _raceManager;
     private DirectionalLight3D? _sunLight;
     private WorldEnvironment? _worldEnv;
@@ -185,6 +188,8 @@ public partial class MainController : Node3D
     public DirectionalLight3D? SunLight => _sunLight;
 
     public WorldEnvironment? WorldEnv => _worldEnv;
+
+    public AtmosphereController? Atmosphere => _atmosphere;
 
     public bool IsFlightPaused => _currentState is not (GameScreenState.FlyingFreestyle or GameScreenState.FlyingTimeTrial);
 
@@ -427,6 +432,7 @@ public partial class MainController : Node3D
         _drone!.SetInputPaused(true);
         _drone.Freeze = false;
         _drone.ResetToSpawn(_spawnTransform);
+        _drone.CameraRig.OverlaySuppressed = true;
         _drone.CameraRig.FisheyeEnabled = false;
         _drone.CameraRig.ActiveCamera.Current = false;
         _orbitMenuCamera!.Current = true;
@@ -552,6 +558,18 @@ public partial class MainController : Node3D
         _settingsPanel!.SetGraphicsPreset(preset, persist: false);
     }
 
+    public void ApplyTimeOfDay(TimeOfDayPreset timeOfDay)
+    {
+        EnsureInitialized();
+        _settingsPanel!.SetTimeOfDay(timeOfDay, persist: false);
+    }
+
+    public void ApplyVideoSettings(VideoFeedMode mode, float analogStaticScale = 1.0f)
+    {
+        EnsureInitialized();
+        _settingsPanel!.SetVideoSettings(mode, analogStaticScale, persist: false);
+    }
+
     public void ToggleFreestyleGates()
     {
         EnsureInitialized();
@@ -599,7 +617,9 @@ public partial class MainController : Node3D
         _currentState = flightState;
         _orbitMenuCamera!.Current = false;
         _drone!.CameraRig.ActiveCamera.Current = true;
+        _drone.CameraRig.OverlaySuppressed = false;
         _drone.CameraRig.FisheyeEnabled = _settingsPanel!.CurrentSettings.FisheyeEnabled;
+        _drone.SetVideoSettings(_settingsPanel.CurrentSettings.VideoMode, _settingsPanel.CurrentSettings.AnalogStaticScale);
 
         GetTree().Paused = false;
         _drone.SetInputPaused(false);
@@ -755,7 +775,7 @@ public partial class MainController : Node3D
 
     private void ApplySettings(SimSettings settings)
     {
-        SettingsPanel.ApplyGraphicsAndDisplay(settings, _sunLight, _worldEnv, GetViewport());
+        SettingsPanel.ApplyGraphicsAndDisplay(settings, _sunLight, _worldEnv, GetViewport(), _atmosphere);
 
         if (_drone is not null)
         {
@@ -768,7 +788,9 @@ public partial class MainController : Node3D
             _drone.InputBridge.KbmMapper.InvertMousePitch = settings.InvertMousePitch;
 
             bool inFlight = _currentState is GameScreenState.FlyingFreestyle or GameScreenState.FlyingTimeTrial or GameScreenState.Paused;
+            _drone.CameraRig.OverlaySuppressed = !inFlight;
             _drone.CameraRig.FisheyeEnabled = inFlight && settings.FisheyeEnabled;
+            _drone.SetVideoSettings(settings.VideoMode, settings.AnalogStaticScale);
         }
     }
 
@@ -877,6 +899,7 @@ public partial class MainController : Node3D
         }
 
         _mapInstance.ProcessMode = ProcessModeEnum.Pausable;
+        _atmosphere = _mapInstance.GetNodeOrNull<AtmosphereController>("AtmosphereController");
         _raceManager = _mapInstance.GetNodeOrNull<RaceCourseManager>("RaceCourseManager");
         _sunLight = _mapInstance.GetNodeOrNull<DirectionalLight3D>("SunLight");
         _worldEnv = _mapInstance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");

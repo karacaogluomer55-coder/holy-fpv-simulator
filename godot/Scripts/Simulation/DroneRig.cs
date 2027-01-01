@@ -4,6 +4,7 @@ using Godot;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
+using HolyFpv.Core.Video;
 using HolyFpv.Godot.Audio;
 using HolyFpv.Godot.Camera;
 using HolyFpv.Godot.Input;
@@ -15,7 +16,8 @@ namespace HolyFpv.Godot.Simulation;
 /// <summary>
 /// Godot <see cref="RigidBody3D"/> quadcopter rig driving the 480 Hz substepped
 /// <see cref="QuadPhysicsStepper"/> at Godot's 240 Hz physics tick rate (2 substeps/tick),
-/// with preset hot-swapping, per-arm collision damage + sparks, prop animation,
+/// with preset hot-swapping, per-arm collision damage + sparks, ground-effect propwash dust,
+/// 3D raycast-occluded 5.8 GHz VTX signal modeling, prop animation,
 /// <see cref="FpvCameraRig"/>, <see cref="GodotInputBridge"/>, and <see cref="PropAudioEngine"/>.
 /// </summary>
 public partial class DroneRig : RigidBody3D
@@ -39,9 +41,16 @@ public partial class DroneRig : RigidBody3D
     private const float DefaultRestitution = 0.22f;
     private const float DefaultFriction = 0.65f;
 
+    private const int VtxRaycastTickInterval = 4; // ~60 Hz at 240 Hz physics
+    private const int VtxMaxOccluders = 4;
+    private const float VtxOccluderStepPastM = 0.85f;
+    private const float PropwashMaxAltitudeM = 2.2f;
+    private const float PropwashMinThrottle = 0.20f;
+
     private static readonly string[] PropNodeNames = ["Prop_FL", "Prop_FR", "Prop_RL", "Prop_RR"];
 
     private readonly QuadPhysicsStepper _stepper = new();
+    private readonly VtxSignalModel _vtxModel = new();
     private readonly Node3D?[] _propNodes = new Node3D?[4];
     private readonly Basis[] _propBaseBases = [Basis.Identity, Basis.Identity, Basis.Identity, Basis.Identity];
     private readonly float[] _propAngles = new float[4];
@@ -51,12 +60,18 @@ public partial class DroneRig : RigidBody3D
     private Node3D? _activeModelRoot;
     private string? _activeModelPath;
     private CpuParticles3D? _impactSparks;
+    private CpuParticles3D? _propwashDust;
     private GodotInputBridge? _inputBridge;
     private FpvCameraRig? _cameraRig;
     private PropAudioEngine? _audioEngine;
 
     private FlightMode _activeFlightMode = FlightMode.Acro;
     private Transform3D _lastSpawnTransform = Transform3D.Identity;
+    private Vector3 _pilotPosition = new(0f, 1.90f, 20f);
+    private VideoFeedMode _videoMode = VideoFeedMode.AnalogVtx;
+    private float _analogStaticScale = 1.0f;
+    private int _vtxRaycastTickCounter;
+    private int _cachedOccluderCount;
     private bool _hasSpawnTransform;
     private float _lastCameraShake;
     private float _impactCooldownSec;
@@ -68,6 +83,20 @@ public partial class DroneRig : RigidBody3D
     public FlightState CurrentTelemetry { get; private set; } = new();
 
     public StickCommand CurrentStickCommand { get; private set; } = StickCommand.Neutral;
+
+    public VtxSignalState CurrentVtxSignal => _vtxModel.Current;
+
+    public Vector3 PilotPosition
+    {
+        get => _pilotPosition;
+        set => _pilotPosition = value;
+    }
+
+    public VideoFeedMode VideoMode => _videoMode;
+
+    public float AnalogStaticScale => _analogStaticScale;
+
+    public int LastVtxOccluderCount => _cachedOccluderCount;
 
     public GodotInputBridge InputBridge
     {
@@ -181,6 +210,7 @@ public partial class DroneRig : RigidBody3D
         _lastCameraShake = output.CameraShakeIntensity;
         _prevLinearVelocity = LinearVelocity;
 
+        UpdateVtxSignalStep(dt);
         SpinPropellers(dt);
     }
 
@@ -233,6 +263,37 @@ public partial class DroneRig : RigidBody3D
 
         _cameraRig!.UpdateCamera(this, _lastCameraShake, speedMps, dt);
         _audioEngine!.UpdateAudio(CurrentTelemetry, speedMps, dt);
+        UpdatePropwashDust();
+    }
+
+    public void SetVideoSettings(VideoFeedMode mode, float analogStaticScale)
+    {
+        EnsureInitialized();
+        _videoMode = mode;
+        _analogStaticScale = float.IsFinite(analogStaticScale) ? Math.Clamp(analogStaticScale, 0f, 1.5f) : 1.0f;
+
+        _cameraRig!.VideoMode = _videoMode;
+        _cameraRig.AnalogStaticScale = _analogStaticScale;
+
+        float dist = _pilotPosition.DistanceTo(GlobalPosition);
+        VtxSignalState state = _vtxModel.Update(dist, _cachedOccluderCount, _videoMode, _analogStaticScale, dt: 0f);
+        _cameraRig.ApplyVtxSignal(state);
+    }
+
+    /// <summary>
+    /// Forces an immediate 3D VTX occlusion raycast and advances the VTX signal model by <paramref name="dt"/>.
+    /// Useful for deterministic verification and instant post-teleport updates.
+    /// </summary>
+    public VtxSignalState RefreshVtxSignalNow(float dt = 0.05f)
+    {
+        EnsureInitialized();
+        _cachedOccluderCount = CountVtxOccluders(_pilotPosition, GlobalPosition);
+        _vtxRaycastTickCounter = 0;
+
+        float dist = _pilotPosition.DistanceTo(GlobalPosition);
+        VtxSignalState state = _vtxModel.Update(dist, _cachedOccluderCount, _videoMode, _analogStaticScale, dt);
+        _cameraRig!.ApplyVtxSignal(state);
+        return state;
     }
 
     public void ApplyPreset(QuadParameters preset)
@@ -265,6 +326,7 @@ public partial class DroneRig : RigidBody3D
         Transform3D cleanSpawn = new(spawnTransform.Basis.Orthonormalized(), spawnTransform.Origin);
         _lastSpawnTransform = cleanSpawn;
         _hasSpawnTransform = true;
+        _pilotPosition = cleanSpawn.Origin + new Vector3(0f, 1.65f, 0f);
 
         GlobalTransform = cleanSpawn;
         LinearVelocity = Vector3.Zero;
@@ -272,6 +334,13 @@ public partial class DroneRig : RigidBody3D
         _prevLinearVelocity = Vector3.Zero;
         _lastCameraShake = 0f;
         _impactCooldownSec = 0f;
+        _cachedOccluderCount = 0;
+        _vtxRaycastTickCounter = 0;
+
+        if (_propwashDust is not null && GodotObject.IsInstanceValid(_propwashDust))
+        {
+            _propwashDust.Emitting = false;
+        }
 
         if (IsInsideTree())
         {
@@ -294,7 +363,9 @@ public partial class DroneRig : RigidBody3D
             RequireManualArm);
         _activeFlightMode = CurrentTelemetry.FlightMode;
 
-        _cameraRig!.UpdateCamera(this, 0f, 0f, 1f / 60f);
+        _vtxModel.Reset();
+        _cameraRig!.ApplyVtxSignal(_vtxModel.Current);
+        _cameraRig.UpdateCamera(this, 0f, 0f, 1f / 60f);
         EmitSignal(SignalName.DroneReset);
     }
 
@@ -306,12 +377,151 @@ public partial class DroneRig : RigidBody3D
 
     /// <summary>
     /// Applies a direct collision impulse at a body-local hit point through the exact same
-    /// damage, audio, and spark pipeline used by real RigidBody3D physics contacts.
+    /// damage, audio, VTX breakout, and spark pipeline used by real RigidBody3D physics contacts.
     /// </summary>
     public void ApplyImpact(float impulseNs, Vector3 localHitPoint)
     {
         EnsureInitialized();
         HandleImpact(impulseNs, localHitPoint, bypassCooldown: true);
+    }
+
+    private void UpdateVtxSignalStep(float dt)
+    {
+        _vtxRaycastTickCounter++;
+        if (_vtxRaycastTickCounter >= VtxRaycastTickInterval)
+        {
+            _vtxRaycastTickCounter = 0;
+            _cachedOccluderCount = CountVtxOccluders(_pilotPosition, GlobalPosition);
+        }
+
+        float dist = _pilotPosition.DistanceTo(GlobalPosition);
+        VtxSignalState state = _vtxModel.Update(dist, _cachedOccluderCount, _videoMode, _analogStaticScale, dt);
+        _cameraRig!.ApplyVtxSignal(state);
+    }
+
+    private int CountVtxOccluders(Vector3 from, Vector3 to)
+    {
+        if (!IsInsideTree())
+        {
+            return 0;
+        }
+
+        PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
+        if (spaceState is null)
+        {
+            return 0;
+        }
+
+        Vector3 delta = to - from;
+        float totalDist = delta.Length();
+        if (!float.IsFinite(totalDist) || totalDist < 0.25f)
+        {
+            return 0;
+        }
+
+        Vector3 dir = delta / totalDist;
+        var exclude = new global::Godot.Collections.Array<Rid> { GetRid() };
+        Vector3 cursor = from;
+        int occluders = 0;
+
+        for (int i = 0; i < VtxMaxOccluders; i++)
+        {
+            float remaining = (to - cursor).Dot(dir);
+            if (remaining <= 0.15f)
+            {
+                break;
+            }
+
+            var query = PhysicsRayQueryParameters3D.Create(cursor, to, collisionMask: 1, exclude: exclude);
+            query.CollideWithBodies = true;
+            query.CollideWithAreas = false;
+            query.HitFromInside = false;
+
+            global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(query);
+            if (hit.Count == 0)
+            {
+                break;
+            }
+
+            occluders++;
+            Vector3 hitPos = (Vector3)hit["position"];
+            cursor = hitPos + (dir * VtxOccluderStepPastM);
+        }
+
+        return occluders;
+    }
+
+    private void UpdatePropwashDust()
+    {
+        if (_propwashDust is null || !GodotObject.IsInstanceValid(_propwashDust))
+        {
+            return;
+        }
+
+        if (!CurrentTelemetry.IsArmed)
+        {
+            _propwashDust.Emitting = false;
+            return;
+        }
+
+        float[] motorNorm = CurrentTelemetry.MotorNormalized;
+        float avgThrottle = 0f;
+        if (motorNorm is not null && motorNorm.Length >= 4)
+        {
+            avgThrottle = (MathF.Abs(motorNorm[0]) + MathF.Abs(motorNorm[1]) + MathF.Abs(motorNorm[2]) + MathF.Abs(motorNorm[3])) * 0.25f;
+        }
+
+        if (avgThrottle <= PropwashMinThrottle)
+        {
+            _propwashDust.Emitting = false;
+            return;
+        }
+
+        float altitudeM = GlobalPosition.Y;
+        Vector3 dustPos = new(GlobalPosition.X, 0.06f, GlobalPosition.Z);
+
+        if (IsInsideTree())
+        {
+            PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
+            if (spaceState is not null)
+            {
+                Vector3 rayEnd = GlobalPosition + new Vector3(0f, -(PropwashMaxAltitudeM + 0.25f), 0f);
+                var query = PhysicsRayQueryParameters3D.Create(
+                    GlobalPosition,
+                    rayEnd,
+                    collisionMask: 1,
+                    exclude: new global::Godot.Collections.Array<Rid> { GetRid() });
+                query.CollideWithBodies = true;
+                query.CollideWithAreas = false;
+
+                global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(query);
+                if (hit.Count > 0)
+                {
+                    Vector3 hitPos = (Vector3)hit["position"];
+                    altitudeM = MathF.Max(0f, GlobalPosition.Y - hitPos.Y);
+                    dustPos = hitPos + new Vector3(0f, 0.06f, 0f);
+                }
+                else
+                {
+                    _propwashDust.Emitting = false;
+                    return;
+                }
+            }
+        }
+
+        if (altitudeM >= PropwashMaxAltitudeM)
+        {
+            _propwashDust.Emitting = false;
+            return;
+        }
+
+        float proximity = 1f - Math.Clamp(altitudeM / PropwashMaxAltitudeM, 0f, 1f);
+        float intensity = Math.Clamp(((avgThrottle - PropwashMinThrottle) / (1f - PropwashMinThrottle)) * proximity, 0.05f, 1f);
+
+        _propwashDust.GlobalPosition = dustPos;
+        _propwashDust.InitialVelocityMin = 1.2f + (1.4f * intensity);
+        _propwashDust.InitialVelocityMax = 2.4f + (2.6f * intensity);
+        _propwashDust.Emitting = true;
     }
 
     private void HandleImpact(float impulseNs, Vector3 localHitPoint, bool bypassCooldown = false)
@@ -323,6 +533,7 @@ public partial class DroneRig : RigidBody3D
 
         _stepper.ApplyCollisionImpulse(impulseNs, ToNumerics(localHitPoint), DamageEnabled);
         RefreshDamageTelemetry();
+        _vtxModel.TriggerImpactBreakout(impulseNs);
 
         if (!bypassCooldown && _impactCooldownSec > 0f)
         {
@@ -387,6 +598,7 @@ public partial class DroneRig : RigidBody3D
 
         _lastSpawnTransform = GlobalTransform;
         _hasSpawnTransform = true;
+        _pilotPosition = GlobalPosition + new Vector3(0f, 1.65f, 0f);
         Quaternion initQuat = GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();
         CurrentTelemetry = _stepper.Reset(
             ToNumerics(GlobalPosition),
@@ -394,6 +606,11 @@ public partial class DroneRig : RigidBody3D
             ActivePreset,
             RequireManualArm);
         _activeFlightMode = CurrentTelemetry.FlightMode;
+
+        _vtxModel.Reset();
+        _cameraRig!.VideoMode = _videoMode;
+        _cameraRig.AnalogStaticScale = _analogStaticScale;
+        _cameraRig.ApplyVtxSignal(_vtxModel.Current);
     }
 
     private void ConfigureRigidBodyProperties()
@@ -442,6 +659,13 @@ public partial class DroneRig : RigidBody3D
         {
             _impactSparks = CreateImpactSparksNode();
             AddChild(_impactSparks);
+        }
+
+        _propwashDust = GetNodeOrNull<CpuParticles3D>("PropwashDust");
+        if (_propwashDust is null)
+        {
+            _propwashDust = CreatePropwashDustNode();
+            AddChild(_propwashDust);
         }
 
         _inputBridge = GetNodeOrNull<GodotInputBridge>("InputBridge");
@@ -632,6 +856,56 @@ public partial class DroneRig : RigidBody3D
             InitialVelocityMax = 6.5f,
             Gravity = new Vector3(0f, -9.81f, 0f),
             Mesh = sparkMesh,
+        };
+    }
+
+    private static CpuParticles3D CreatePropwashDustNode()
+    {
+        var dustMat = new StandardMaterial3D
+        {
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            VertexColorUseAsAlbedo = true,
+            AlbedoColor = new Color(0.76f, 0.70f, 0.60f, 0.30f),
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
+        };
+
+        var dustMesh = new QuadMesh
+        {
+            Size = new Vector2(0.28f, 0.28f),
+            Material = dustMat,
+        };
+
+        var fadeGradient = new Gradient();
+        fadeGradient.SetOffset(0, 0.0f);
+        fadeGradient.SetColor(0, new Color(0.84f, 0.78f, 0.68f, 0.52f));
+        fadeGradient.SetOffset(1, 1.0f);
+        fadeGradient.SetColor(1, new Color(0.72f, 0.68f, 0.62f, 0.0f));
+
+        return new CpuParticles3D
+        {
+            Name = "PropwashDust",
+            TopLevel = true,
+            Emitting = false,
+            Amount = 32,
+            Lifetime = 0.65f,
+            EmissionShape = CpuParticles3D.EmissionShapeEnum.Ring,
+            EmissionRingRadius = 0.24f,
+            EmissionRingInnerRadius = 0.08f,
+            EmissionRingHeight = 0.04f,
+            EmissionRingAxis = Vector3.Up,
+            Direction = Vector3.Up,
+            Spread = 180f,
+            Flatness = 0.92f,
+            InitialVelocityMin = 1.6f,
+            InitialVelocityMax = 3.6f,
+            DampingMin = 2.8f,
+            DampingMax = 4.6f,
+            Gravity = new Vector3(0f, 0.35f, 0f),
+            ScaleAmountMin = 0.65f,
+            ScaleAmountMax = 1.75f,
+            ColorRamp = fadeGradient,
+            Mesh = dustMesh,
         };
     }
 
