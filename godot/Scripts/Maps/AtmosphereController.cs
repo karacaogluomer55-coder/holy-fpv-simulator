@@ -6,6 +6,12 @@ using GodotEnvironment = Godot.Environment;
 
 namespace HolyFpv.Godot.Maps;
 
+public enum MapId
+{
+    BandoFactory = 0,
+    StadiumArena = 1,
+}
+
 public enum TimeOfDayPreset
 {
     GoldenHour = 0,
@@ -28,6 +34,8 @@ public partial class AtmosphereController : Node
     private DirectionalLight3D? _skyBounceLight;
     private CpuParticles3D? _ambientDustMotes;
     private bool _discovered;
+    private TimeOfDayPreset? _lastAppliedTimeOfDay;
+    private bool _probeRefreshPending;
 
     public GraphicsQualityPreset ActiveQuality { get; private set; } = GraphicsQualityPreset.High;
 
@@ -57,8 +65,26 @@ public partial class AtmosphereController : Node
 
     public override void _Ready()
     {
+        ProcessMode = ProcessModeEnum.Always;
         EnsureDiscovered();
         Apply(ActiveQuality, ActiveTimeOfDay, GetViewport());
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_probeRefreshPending)
+        {
+            return;
+        }
+
+        _probeRefreshPending = false;
+        foreach (ReflectionProbe probe in _reflectionProbes)
+        {
+            if (GodotObject.IsInstanceValid(probe))
+            {
+                probe.UpdateMode = ReflectionProbe.UpdateModeEnum.Once;
+            }
+        }
     }
 
     /// <summary>
@@ -68,14 +94,41 @@ public partial class AtmosphereController : Node
     public void Apply(GraphicsQualityPreset quality, TimeOfDayPreset timeOfDay, Viewport? viewport = null)
     {
         EnsureDiscovered();
+        bool timeOfDayChanged = _lastAppliedTimeOfDay.HasValue && _lastAppliedTimeOfDay.Value != timeOfDay;
         ActiveQuality = quality;
         ActiveTimeOfDay = timeOfDay;
+        _lastAppliedTimeOfDay = timeOfDay;
 
         GodotEnvironment? env = _worldEnv?.Environment;
         ProceduralSkyMaterial? skyMat = env?.Sky?.SkyMaterial as ProceduralSkyMaterial;
 
         ApplyTimeOfDayLighting(timeOfDay, env, skyMat);
         ApplyQualityTier(quality, timeOfDay, env, viewport ?? (IsInsideTree() ? GetViewport() : null));
+
+        if (timeOfDayChanged)
+        {
+            TriggerReflectionProbeRefresh();
+        }
+    }
+
+    private void TriggerReflectionProbeRefresh()
+    {
+        bool anyRefreshed = false;
+        foreach (ReflectionProbe probe in _reflectionProbes)
+        {
+            if (!GodotObject.IsInstanceValid(probe) || !probe.Visible)
+            {
+                continue;
+            }
+
+            probe.UpdateMode = ReflectionProbe.UpdateModeEnum.Always;
+            anyRefreshed = true;
+        }
+
+        if (anyRefreshed)
+        {
+            _probeRefreshPending = true;
+        }
     }
 
     private void ApplyTimeOfDayLighting(
@@ -528,18 +581,41 @@ public partial class AtmosphereController : Node
 
     private void CollectWetGroundMaterialsRecursive(Node root)
     {
-        if (root is MeshInstance3D meshInstance && meshInstance.MaterialOverride is ShaderMaterial shaderMat)
+        if (root is MeshInstance3D meshInstance)
         {
-            if (shaderMat.Shader is not null &&
-                shaderMat.Shader.ResourcePath.Contains("yard_pbr_wet", StringComparison.OrdinalIgnoreCase))
+            TryAddWetShaderMaterial(meshInstance.MaterialOverride as ShaderMaterial);
+
+            if (meshInstance.Mesh is not null)
             {
-                _wetGroundMaterials.Add(shaderMat);
+                int surfaceCount = meshInstance.Mesh.GetSurfaceCount();
+                for (int s = 0; s < surfaceCount; s++)
+                {
+                    TryAddWetShaderMaterial(meshInstance.GetSurfaceOverrideMaterial(s) as ShaderMaterial);
+                }
             }
         }
 
         foreach (Node child in root.GetChildren())
         {
             CollectWetGroundMaterialsRecursive(child);
+        }
+    }
+
+    private void TryAddWetShaderMaterial(ShaderMaterial? shaderMat)
+    {
+        if (shaderMat?.Shader is null || _wetGroundMaterials.Contains(shaderMat))
+        {
+            return;
+        }
+
+        string path = shaderMat.Shader.ResourcePath ?? string.Empty;
+        bool matchesPath = path.Contains("yard_pbr_wet", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("stadium_ground", StringComparison.OrdinalIgnoreCase);
+        bool hasWetParam = shaderMat.GetShaderParameter("puddle_wetness").VariantType != Variant.Type.Nil;
+
+        if (matchesPath || hasWetParam)
+        {
+            _wetGroundMaterials.Add(shaderMat);
         }
     }
 }

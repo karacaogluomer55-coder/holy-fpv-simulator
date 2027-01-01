@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Godot;
+using HolyFpv.Core.Builder;
 using HolyFpv.Core.Race;
+using HolyFpv.Godot.Builder;
 using NumQuat = System.Numerics.Quaternion;
 using NumVec3 = System.Numerics.Vector3;
 
@@ -33,11 +35,17 @@ public partial class RaceCourseManager : Node3D
     private Node3D? _gatesRoot;
     private GhostVisual? _ghostVisual;
     private RaceRecordStore? _recordStore;
+    private TrackMaterialLibrary? _materialLibrary;
     private bool _initialized;
     private bool _ghostEnabled = true;
     private bool _hasCrossedStartLine;
 
-    public RaceCourse Course { get; } = BandoCourseData.CreateDefaultCourse();
+    [Export]
+    public bool AutoLoadDefaultCourse { get; set; } = true;
+
+    public RaceCourse Course { get; private set; } = BandoCourseData.CreateDefaultCourse();
+
+    public bool HasLoadedCourse { get; private set; }
 
     public RaceSession Session { get; private set; } = new();
 
@@ -250,7 +258,8 @@ public partial class RaceCourseManager : Node3D
 
     public Transform3D GetSpawnTransform()
     {
-        var origin = new Vector3(Course.SpawnPosition.X, SpawnDeckClearanceY, Course.SpawnPosition.Z);
+        float spawnY = MathF.Max(SpawnDeckClearanceY, Course.SpawnPosition.Y);
+        var origin = new Vector3(Course.SpawnPosition.X, spawnY, Course.SpawnPosition.Z);
         var rot = new Quaternion(
             Course.SpawnOrientation.X,
             Course.SpawnOrientation.Y,
@@ -258,6 +267,41 @@ public partial class RaceCourseManager : Node3D
             Course.SpawnOrientation.W);
         rot = rot.LengthSquared() > 1e-8f ? rot.Normalized() : Quaternion.Identity;
         return new Transform3D(new Basis(rot), origin);
+    }
+
+    /// <summary>
+    /// Dynamically replaces the active course &amp; gate visuals with any custom Stadium Track Builder
+    /// <see cref="RaceCourse"/> so full 3-Lap Race, Rolling Hotlap, PB, and Ghost Replay work on user tracks.
+    /// </summary>
+    public void LoadCustomCourse(RaceCourse customCourse)
+    {
+        LoadCustomCourse(customCourse, orderedGateObjects: null, materialLibrary: null);
+    }
+
+    public void LoadCustomCourse(
+        RaceCourse customCourse,
+        IReadOnlyList<PlacedTrackObject>? orderedGateObjects,
+        TrackMaterialLibrary? materialLibrary = null)
+    {
+        ArgumentNullException.ThrowIfNull(customCourse);
+        EnsureInitialized();
+
+        StopTimeTrial();
+        Course = customCourse;
+        HasLoadedCourse = customCourse.Gates.Count > 0;
+        _materialLibrary = materialLibrary ?? _materialLibrary;
+
+        RebuildGateVisuals(orderedGateObjects);
+        SetGatesVisible(HasLoadedCourse);
+        RefreshGateHighlights();
+    }
+
+    public void ClearCourse()
+    {
+        EnsureInitialized();
+        StopTimeTrial();
+        HasLoadedCourse = false;
+        ClearGateVisuals();
     }
 
     private void EnsureInitialized()
@@ -274,19 +318,103 @@ public partial class RaceCourseManager : Node3D
         _gatesRoot = new Node3D { Name = "GatesRoot", Visible = GatesVisible };
         AddChild(_gatesRoot);
 
-        foreach (GateDefinition gate in Course.Gates)
-        {
-            var gateVisual = new GateVisual();
-            gateVisual.Initialize(gate);
-            _gatesRoot.AddChild(gateVisual);
-            _gateVisuals.Add(gateVisual);
-        }
-
         _ghostVisual = new GhostVisual { Name = "GhostVisual" };
         _ghostVisual.SetGhostVisible(false);
         AddChild(_ghostVisual);
 
+        if (AutoLoadDefaultCourse)
+        {
+            HasLoadedCourse = true;
+            RebuildGateVisuals(orderedGateObjects: null);
+        }
+
         RefreshGateHighlights();
+    }
+
+    private void ClearGateVisuals()
+    {
+        _gateVisuals.Clear();
+        if (_gatesRoot is null)
+        {
+            return;
+        }
+
+        foreach (Node child in _gatesRoot.GetChildren())
+        {
+            _gatesRoot.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    private void RebuildGateVisuals(IReadOnlyList<PlacedTrackObject>? orderedGateObjects)
+    {
+        ClearGateVisuals();
+        if (_gatesRoot is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < Course.Gates.Count; i++)
+        {
+            GateDefinition gate = Course.Gates[i];
+            PlacedTrackObject? placed = orderedGateObjects is not null && i < orderedGateObjects.Count
+                ? orderedGateObjects[i]
+                : null;
+
+            string modelPath;
+            float visualScale;
+            bool isHorizontalDive;
+            TrackMaterialId matOverride = TrackMaterialId.Default;
+
+            if (placed is not null)
+            {
+                modelPath = placed.Type switch
+                {
+                    TrackObjectType.StartFinishArch => GateVisual.StartFinishArchScenePath,
+                    TrackObjectType.DiveGate => GateVisual.DiveGateScenePath,
+                    TrackObjectType.NeonRing => GateVisual.NeonRingScenePath,
+                    _ => GateVisual.RaceGateScenePath,
+                };
+                visualScale = Math.Clamp(placed.Scale, 0.25f, 4.0f);
+                isHorizontalDive = placed.Type == TrackObjectType.DiveGate;
+                matOverride = placed.Material;
+            }
+            else if (gate.IsStartFinish)
+            {
+                modelPath = GateVisual.StartFinishArchScenePath;
+                visualScale = Math.Clamp(gate.HalfWidth / 3.0f, 0.25f, 4.0f);
+                isHorizontalDive = false;
+            }
+            else if (MathF.Abs(gate.Forward.Y) > 0.7f)
+            {
+                modelPath = GateVisual.DiveGateScenePath;
+                visualScale = Math.Clamp(gate.HalfWidth / 2.5f, 0.25f, 4.0f);
+                isHorizontalDive = true;
+            }
+            else if (MathF.Abs(gate.HalfWidth - gate.HalfHeight) < 0.05f)
+            {
+                modelPath = GateVisual.NeonRingScenePath;
+                visualScale = Math.Clamp(gate.HalfWidth / 2.2f, 0.25f, 4.0f);
+                isHorizontalDive = false;
+            }
+            else
+            {
+                modelPath = GateVisual.RaceGateScenePath;
+                visualScale = Math.Clamp(gate.HalfWidth / 2.25f, 0.25f, 4.0f);
+                isHorizontalDive = false;
+            }
+
+            var gateVisual = new GateVisual();
+            gateVisual.Initialize(
+                gate,
+                customModelPath: modelPath,
+                visualScale: visualScale,
+                isHorizontalDiveGateModel: isHorizontalDive,
+                materialLibrary: _materialLibrary,
+                materialOverride: matOverride);
+            _gatesRoot.AddChild(gateVisual);
+            _gateVisuals.Add(gateVisual);
+        }
     }
 
     private void PersistPersonalBestAndGhost(float bestTimeSec, GhostTrack? ghostTrack)

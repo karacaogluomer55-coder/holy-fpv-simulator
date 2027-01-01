@@ -1,11 +1,14 @@
 using System;
+using System.IO;
 using Godot;
+using HolyFpv.Core.Builder;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
 using HolyFpv.Core.Video;
+using HolyFpv.Godot.Builder;
 using HolyFpv.Godot.Camera;
 using HolyFpv.Godot.Maps;
 using HolyFpv.Godot.Race;
@@ -849,6 +852,19 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
+        // Check 11: StadiumArena + TrackBuilder (placement, 5 ground textures, material paint,
+        //           Undo/Redo, Save/Load JSON, <2-gate guard [Review Focus #3], custom-track race)
+        if (!RunCheck11StadiumAndTrackBuilder(main))
+        {
+            return;
+        }
+
+        // Check 12: Switch back to BandoFactory & verify full Focus/Pause/Resume isolation (Review Focus #4)
+        if (!RunCheck12ReturnToBandoAndFocusIsolation(main))
+        {
+            return;
+        }
+
         main.QueueFree();
         _main = null;
         GetTree().Paused = false;
@@ -999,6 +1015,345 @@ public partial class HeadlessSimTest : Node3D
         }
 
         GD.Print($"[PASS] Check 10: AtmosphereController (Low/Medium/High/Ultra + GoldenHour/OvercastWet/NightNeon, {atmo.DiscoveredReflectionProbeCount} probes, {atmo.DiscoveredNightLightCount} night lights) & 3D wall VTX occlusion (LOS={clearSig.RssiPercent:F1}% -> Wall={occludedSig.RssiPercent:F1}% [{occludedHitCount} occ], Clean=0 static, Reset={drone.CurrentVtxSignal.RssiPercent:F1}%) verified.");
+        return true;
+    }
+
+    private bool RunCheck11StadiumAndTrackBuilder(MainController main)
+    {
+        // 1. Switch map to StadiumArena & verify Pausable world + AtmosphereController discovery
+        main.ReturnToMainMenu();
+        main.SwitchMap(MapId.StadiumArena);
+
+        if (main.ActiveMap != MapId.StadiumArena || main.StadiumArena is null)
+        {
+            Fail("Check 11 FAILED: SwitchMap(MapId.StadiumArena) did not load StadiumArenaController.");
+            return false;
+        }
+
+        if (main.StadiumArena.ProcessMode != ProcessModeEnum.Pausable)
+        {
+            Fail($"Check 11 FAILED: Expected StadiumArena.ProcessMode==Pausable, got {main.StadiumArena.ProcessMode}.");
+            return false;
+        }
+
+        if (main.Atmosphere is null
+            || main.Atmosphere.DiscoveredReflectionProbeCount < 1
+            || main.Atmosphere.DiscoveredNightLightCount < 4)
+        {
+            Fail($"Check 11 FAILED: Stadium AtmosphereController expected >=1 probe and >=4 floodlights, got probes={main.Atmosphere?.DiscoveredReflectionProbeCount ?? 0}, nightLights={main.Atmosphere?.DiscoveredNightLightCount ?? 0}.");
+            return false;
+        }
+
+        // Verify Stadium floor shader reacts to TimeOfDay (NightNeon enables floodlights & high wetness)
+        main.ApplyTimeOfDay(TimeOfDayPreset.NightNeon);
+        if (!main.Atmosphere.NightLightsEnabled)
+        {
+            Fail("Check 11 FAILED: NightNeon did not enable Stadium floodlights.");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
+
+        // 2. Enter TrackBuilder & verify Review Focus #4 input/camera/pause isolation
+        main.EnterTrackBuilder();
+        TrackBuilderController builder = main.TrackBuilder;
+
+        if (main.CurrentState != GameScreenState.TrackBuilder
+            || !GetTree().Paused
+            || !main.Drone.InputBridge.IsFlightInputPaused
+            || !builder.IsBuilderActive
+            || !builder.EditorCamera.Current
+            || main.Drone.CameraRig.ActiveCamera.Current
+            || !main.TrackBuilderHud.Visible)
+        {
+            Fail($"Check 11 FAILED (Review Focus #4): TrackBuilder isolation invalid (state={main.CurrentState}, paused={GetTree().Paused}, inputPaused={main.Drone.InputBridge.IsFlightInputPaused}, editorCam={builder.EditorCamera.Current}, hudVisible={main.TrackBuilderHud.Visible}).");
+            return false;
+        }
+
+        // 3. Verify < 2 gates guard (Review Focus #3) with 0 gates and 1 gate
+        builder.ClearTrack();
+        bool startedWithZero = main.StartStadiumCustomRace(RaceFormat.ThreeLapRace);
+        if (startedWithZero
+            || main.CurrentState != GameScreenState.TrackBuilder
+            || !string.Equals(main.TrackBuilderHud.CurrentToastText, CustomTrackDefinition.InsufficientGatesErrorMessage, StringComparison.Ordinal))
+        {
+            Fail($"Check 11 FAILED (Review Focus #3): 0-gate race launch should block cleanly with notice, got started={startedWithZero}, state={main.CurrentState}, toast='{main.TrackBuilderHud.CurrentToastText}'.");
+            return false;
+        }
+
+        PlacedTrackObject gate0 = builder.PlaceObject(TrackObjectType.StartFinishArch, new Vector3(-24f, 2.5f, 12f), yawDeg: 0f);
+        bool startedWithOne = main.StartStadiumCustomRace(RaceFormat.ThreeLapRace);
+        if (startedWithOne
+            || main.CurrentState != GameScreenState.TrackBuilder
+            || !string.Equals(main.TrackBuilderHud.CurrentToastText, CustomTrackDefinition.InsufficientGatesErrorMessage, StringComparison.Ordinal))
+        {
+            Fail($"Check 11 FAILED (Review Focus #3): 1-gate race launch should block cleanly with notice, got started={startedWithOne}, state={main.CurrentState}, toast='{main.TrackBuilderHud.CurrentToastText}'.");
+            return false;
+        }
+
+        // 4. Place remaining 3 gates (total 4 gates: Arch, RaceGate, DiveGate, NeonRing) + 2 textured obstacles
+        PlacedTrackObject gate1 = builder.PlaceObject(TrackObjectType.RaceGate, new Vector3(-24f, 3.0f, -14f), yawDeg: 0f);
+        PlacedTrackObject gate2 = builder.PlaceObject(TrackObjectType.DiveGate, new Vector3(16f, 10.0f, -14f), yawDeg: -90f);
+        PlacedTrackObject gate3 = builder.PlaceObject(TrackObjectType.NeonRing, new Vector3(16f, 3.5f, 16f), yawDeg: 180f);
+        PlacedTrackObject blockObs = builder.PlaceObject(TrackObjectType.ConcreteBlock, new Vector3(0f, 0f, 0f), yawDeg: 30f, scale: 1.2f);
+        PlacedTrackObject contObs = builder.PlaceObject(TrackObjectType.ShippingContainer, new Vector3(-6f, 0f, 24f), yawDeg: 15f);
+
+        if (builder.PlacedGateCount != 4 || builder.CurrentTrack.Objects.Count != 6 || builder.SpawnedObjectCount != 6)
+        {
+            Fail($"Check 11 FAILED: Expected 4 gates / 6 objects / 6 spawned nodes, got gates={builder.PlacedGateCount}, objs={builder.CurrentTrack.Objects.Count}, nodes={builder.SpawnedObjectCount}.");
+            return false;
+        }
+
+        // 5. Swap ground texture across all 5 GroundTextureId presets
+        GroundTextureId[] allGrounds =
+        [
+            GroundTextureId.StadiumTurf,
+            GroundTextureId.WetAsphalt,
+            GroundTextureId.IndustrialConcrete,
+            GroundTextureId.DirtTrack,
+            GroundTextureId.DarkNeonGrid,
+        ];
+        foreach (GroundTextureId gTex in allGrounds)
+        {
+            builder.SetGroundTexture(gTex);
+            if (main.StadiumArena.ActiveGroundTexture != gTex || builder.CurrentTrack.GroundTexture != gTex)
+            {
+                Fail($"Check 11 FAILED: Ground texture swap failed for {gTex} (arena={main.StadiumArena.ActiveGroundTexture}, track={builder.CurrentTrack.GroundTexture}).");
+                return false;
+            }
+        }
+
+        // 6. Paint object materials (NeonCyan on NeonRing, CarbonFiber on ConcreteBlock)
+        if (!builder.SelectObject(gate3.InstanceId))
+        {
+            Fail("Check 11 FAILED: SelectObject failed for gate3.");
+            return false;
+        }
+
+        builder.SetActiveMaterial(TrackMaterialId.NeonCyan, applyToSelected: true);
+
+        if (!builder.SelectObject(blockObs.InstanceId))
+        {
+            Fail("Check 11 FAILED: SelectObject failed for blockObs.");
+            return false;
+        }
+
+        builder.SetActiveMaterial(TrackMaterialId.CarbonFiber, applyToSelected: true);
+
+        PlacedTrackObject? paintedRing = builder.CurrentTrack.Objects.Find(o => o.InstanceId == gate3.InstanceId);
+        PlacedTrackObject? paintedBlock = builder.CurrentTrack.Objects.Find(o => o.InstanceId == blockObs.InstanceId);
+        if (paintedRing?.Material != TrackMaterialId.NeonCyan || paintedBlock?.Material != TrackMaterialId.CarbonFiber)
+        {
+            Fail($"Check 11 FAILED: Material paint mismatch (ring={paintedRing?.Material}, block={paintedBlock?.Material}).");
+            return false;
+        }
+
+        // 7. Undo & Redo verification
+        if (!builder.Undo())
+        {
+            Fail("Check 11 FAILED: Undo() returned false.");
+            return false;
+        }
+
+        PlacedTrackObject? blockAfterUndo = builder.CurrentTrack.Objects.Find(o => o.InstanceId == blockObs.InstanceId);
+        if (blockAfterUndo?.Material == TrackMaterialId.CarbonFiber)
+        {
+            Fail("Check 11 FAILED: Undo did not revert CarbonFiber material paint.");
+            return false;
+        }
+
+        if (!builder.Redo())
+        {
+            Fail("Check 11 FAILED: Redo() returned false.");
+            return false;
+        }
+
+        PlacedTrackObject? blockAfterRedo = builder.CurrentTrack.Objects.Find(o => o.InstanceId == blockObs.InstanceId);
+        if (blockAfterRedo?.Material != TrackMaterialId.CarbonFiber)
+        {
+            Fail("Check 11 FAILED: Redo did not restore CarbonFiber material paint.");
+            return false;
+        }
+
+        // 8. Save & Reload JSON round-trip via CustomTrackStore (using isolated temp dir so user://tracks stays clean)
+        string tempTrackDir = Path.Combine(Path.GetTempPath(), $"holy_fpv_v24_test_{Guid.NewGuid():N}");
+        builder.SetTrackStoreDirectory(tempTrackDir);
+
+        const string tempTrackId = "headless_verify_stadium_v24";
+        CustomTrackDefinition saved = builder.SaveTrack("Headless Verify GP", tempTrackId);
+        builder.ClearTrack();
+        if (builder.CurrentTrack.Objects.Count != 0)
+        {
+            Fail("Check 11 FAILED: ClearTrack did not empty object list.");
+            return false;
+        }
+
+        if (!builder.LoadTrack(saved.TrackId))
+        {
+            Fail($"Check 11 FAILED: LoadTrack('{saved.TrackId}') failed.");
+            return false;
+        }
+
+        if (builder.CurrentTrack.Objects.Count != 6
+            || builder.PlacedGateCount != 4
+            || builder.CurrentTrack.GroundTexture != GroundTextureId.DarkNeonGrid)
+        {
+            Fail($"Check 11 FAILED: Reloaded track mismatch (objs={builder.CurrentTrack.Objects.Count}, gates={builder.PlacedGateCount}, ground={builder.CurrentTrack.GroundTexture}).");
+            return false;
+        }
+
+        // Clean up temporary test JSON file & directory and restore default user://tracks store
+        builder.DeleteSavedTrack(tempTrackId);
+        if (Directory.Exists(tempTrackDir))
+        {
+            Directory.Delete(tempTrackDir, recursive: true);
+        }
+
+        builder.SetTrackStoreDirectory(ProjectSettings.GlobalizePath("user://tracks"));
+
+        // Suppress unused-variable warnings on gate0/gate1/gate2/contObs while checking presence
+        if (builder.CurrentTrack.Objects.Find(o => o.InstanceId == gate0.InstanceId) is null
+            || builder.CurrentTrack.Objects.Find(o => o.InstanceId == gate1.InstanceId) is null
+            || builder.CurrentTrack.Objects.Find(o => o.InstanceId == gate2.InstanceId) is null
+            || builder.CurrentTrack.Objects.Find(o => o.InstanceId == contObs.InstanceId) is null)
+        {
+            Fail("Check 11 FAILED: Reloaded track missing expected placed instance IDs.");
+            return false;
+        }
+
+        // 9. Launch RACE THIS TRACK and verify RaceCourseManager activates all 4 custom gates + unpauses flight!
+        bool raceStarted = main.StartStadiumCustomRace(RaceFormat.ThreeLapRace);
+        if (!raceStarted
+            || main.CurrentState != GameScreenState.FlyingTimeTrial
+            || GetTree().Paused
+            || main.Drone.InputBridge.IsFlightInputPaused
+            || main.TrackBuilderHud.Visible
+            || builder.EditorCamera.Current
+            || !main.Drone.CameraRig.ActiveCamera.Current)
+        {
+            Fail($"Check 11 FAILED: StartStadiumCustomRace transition invalid (started={raceStarted}, state={main.CurrentState}, paused={GetTree().Paused}, hud={main.TrackBuilderHud.Visible}, droneCam={main.Drone.CameraRig.ActiveCamera.Current}).");
+            return false;
+        }
+
+        if (main.RaceManager.Course.Gates.Count != 4
+            || main.RaceManager.GateVisuals.Count != 4
+            || main.RaceManager.Session.State != RaceState.Countdown
+            || !main.RaceManager.GatesVisible)
+        {
+            Fail($"Check 11 FAILED: RaceCourseManager custom course invalid (gates={main.RaceManager.Course.Gates.Count}, visuals={main.RaceManager.GateVisuals.Count}, state={main.RaceManager.Session.State}).");
+            return false;
+        }
+
+        foreach (GateVisual gv in main.RaceManager.GateVisuals)
+        {
+            if (gv.LedSurfaceCount <= 0)
+            {
+                Fail($"Check 11 FAILED: Custom gate '{gv.Name}' failed to bind GateLedMaterial.");
+                return false;
+            }
+        }
+
+        // 10. Regression check: ReturnToMainMenu -> edit gates in TrackBuilder -> StartTimeTrial(RollingHotlap)
+        //     MUST recompile edited gate count (5 gates) & suppress builder gate duplicates (zero z-fighting)!
+        main.ReturnToMainMenu();
+        main.EnterTrackBuilder();
+        if (main.RaceManager.HasLoadedCourse || main.RaceManager.GateVisuals.Count != 0)
+        {
+            Fail($"Check 11 FAILED: EnterTrackBuilder did not clear previous RaceCourseManager course (hasLoaded={main.RaceManager.HasLoadedCourse}, visuals={main.RaceManager.GateVisuals.Count}).");
+            return false;
+        }
+
+        builder.PlaceObject(TrackObjectType.RaceGate, new Vector3(0f, 3.5f, 28f), yawDeg: 90f);
+        main.ReturnToMainMenu();
+        main.StartTimeTrial(RaceFormat.RollingHotlap);
+        if (main.CurrentState != GameScreenState.FlyingTimeTrial
+            || !builder.AreRaceGatesSuppressed
+            || main.RaceManager.Course.Gates.Count != 5
+            || main.RaceManager.GateVisuals.Count != 5)
+        {
+            Fail($"Check 11 FAILED (Double-gate/stale course regression): Expected 5 edited gates with builder gates suppressed, got state={main.CurrentState}, suppressed={builder.AreRaceGatesSuppressed}, gates={main.RaceManager.Course.Gates.Count}, visuals={main.RaceManager.GateVisuals.Count}.");
+            return false;
+        }
+
+        GD.Print("[PASS] Check 11: StadiumArena + TrackBuilder (4 custom gates + 2 obstacles, all 5 ground textures, NeonCyan/CarbonFiber paint, Undo/Redo, Save/Load JSON, <2-gate guard, live custom-track RaceCourseManager launch, and edit->MainMenu->RollingHotlap recompile + gate suppression) verified.");
+        return true;
+    }
+
+    private bool RunCheck12ReturnToBandoAndFocusIsolation(MainController main)
+    {
+        // Switch back to BandoFactory & verify 14-gate course + Pausable world restored cleanly
+        main.ReturnToMainMenu();
+        main.SwitchMap(MapId.BandoFactory);
+
+        if (main.ActiveMap != MapId.BandoFactory
+            || main.StadiumArena is not null
+            || main.RaceManager.Course.Gates.Count != 14
+            || main.RaceManager.GateVisuals.Count != 14)
+        {
+            Fail($"Check 12 FAILED: Return to BandoFactory invalid (map={main.ActiveMap}, gates={main.RaceManager.Course.Gates.Count}, visuals={main.RaceManager.GateVisuals.Count}).");
+            return false;
+        }
+
+        Node3D? bandoNode = main.GetNodeOrNull<Node3D>("BandoFactory");
+        if (bandoNode is null || bandoNode.ProcessMode != ProcessModeEnum.Pausable)
+        {
+            Fail($"Check 12 FAILED: Restored BandoFactory ProcessMode expected Pausable, got {bandoNode?.ProcessMode}.");
+            return false;
+        }
+
+        // Verify Focus / Pause / Resume isolation after map round-trip (Review Focus #4)
+        main.StartFreestyle();
+        if (main.CurrentState != GameScreenState.FlyingFreestyle
+            || GetTree().Paused
+            || main.Drone.InputBridge.IsFlightInputPaused
+            || !main.Drone.CameraRig.ActiveCamera.Current)
+        {
+            Fail("Check 12 FAILED: BandoFactory StartFreestyle after Stadium round-trip failed.");
+            return false;
+        }
+
+        main.Drone.InputBridge.KbmMapper.Update(
+            false, false, false, false, false, false,
+            mouseDeltaX: 120f, mouseDeltaY: -95f, dt: 1f / 60f);
+
+        // ApplicationFocusOut MUST pause & zero KBM stick
+        main._Notification((int)Node.NotificationApplicationFocusOut);
+        if (main.CurrentState != GameScreenState.Paused
+            || !GetTree().Paused
+            || !main.Drone.InputBridge.IsFlightInputPaused)
+        {
+            Fail("Check 12 FAILED (Review Focus #4): ApplicationFocusOut did not pause Bando flight after Stadium switch.");
+            return false;
+        }
+
+        StickCommand zeroAfterFocusOut = main.Drone.InputBridge.KbmMapper.Update(
+            false, false, false, false, false, false,
+            mouseDeltaX: 0f, mouseDeltaY: 0f, dt: 1f / 60f);
+        if (zeroAfterFocusOut.Roll != 0f || zeroAfterFocusOut.Pitch != 0f)
+        {
+            Fail($"Check 12 FAILED (Review Focus #4): KBM stick not zeroed on FocusOut (roll={zeroAfterFocusOut.Roll}, pitch={zeroAfterFocusOut.Pitch}).");
+            return false;
+        }
+
+        main.ResumeFlight();
+        if (main.CurrentState != GameScreenState.FlyingFreestyle
+            || GetTree().Paused
+            || main.Drone.InputBridge.IsFlightInputPaused)
+        {
+            Fail("Check 12 FAILED (Review Focus #4): ResumeFlight after FocusOut failed.");
+            return false;
+        }
+
+        main.ReturnToMainMenu();
+        if (main.CurrentState != GameScreenState.MainMenu
+            || !GetTree().Paused
+            || !main.Drone.InputBridge.IsFlightInputPaused)
+        {
+            Fail("Check 12 FAILED (Review Focus #4): Final ReturnToMainMenu isolation invalid.");
+            return false;
+        }
+
+        GD.Print("[PASS] Check 12: Switched back to BandoFactory (14 gates restored) and verified complete Focus/Pause/Resume & KBM stick-zeroing isolation (Review Focus #4).");
         return true;
     }
 

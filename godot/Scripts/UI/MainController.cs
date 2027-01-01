@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Godot;
+using HolyFpv.Core.Builder;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 using HolyFpv.Core.UI;
 using HolyFpv.Core.Video;
+using HolyFpv.Godot.Builder;
 using HolyFpv.Godot.Camera;
 using HolyFpv.Godot.Maps;
 using HolyFpv.Godot.Race;
@@ -28,27 +30,32 @@ public enum GameScreenState
     Calibration = 5,
     Settings = 6,
     RaceSummary = 7,
+    TrackBuilder = 8,
 }
 
 /// <summary>
-/// Root game host orchestrating the live 3D Bando menu orbit, Freestyle &amp; Time Trial flight loops,
-/// Betaflight OSD (CanvasLayer 5), BMW M menus (CanvasLayer 10), pause/focus safety (Review Focus #5),
-/// hotkeys, presets, audio, and graphics quality settings.
+/// Root game host orchestrating the live 3D menu orbit, BandoFactory &amp; StadiumArena maps,
+/// Stadium Track &amp; Texture Builder, Freestyle &amp; Time Trial flight loops, Betaflight OSD (CanvasLayer 5),
+/// BMW M menus (CanvasLayer 10), pause/focus safety (Review Focus #4/#5), hotkeys, presets, audio, and graphics quality settings.
 /// </summary>
 public partial class MainController : Node3D
 {
-    private const string MapScenePath = "res://Scenes/Maps/BandoFactory.tscn";
+    private const string BandoMapScenePath = "res://Scenes/Maps/BandoFactory.tscn";
+    private const string StadiumMapScenePath = "res://Scenes/Maps/StadiumArena.tscn";
     private const string DroneScenePath = "res://Scenes/Drone/DroneRig.tscn";
 
     private readonly List<float> _currentRunLapTimes = new();
 
+    private MapId _activeMap = MapId.BandoFactory;
     private Node3D? _mapInstance;
+    private StadiumArenaController? _stadiumArena;
     private AtmosphereController? _atmosphere;
     private RaceCourseManager? _raceManager;
     private DirectionalLight3D? _sunLight;
     private WorldEnvironment? _worldEnv;
     private DroneRig? _drone;
     private Camera3D? _orbitMenuCamera;
+    private TrackBuilderController? _trackBuilder;
 
     private CanvasLayer? _osdLayer;
     private BetaflightOsd? _osd;
@@ -59,6 +66,7 @@ public partial class MainController : Node3D
     private CalibrationWizard? _calibrationWizard;
     private SettingsPanel? _settingsPanel;
     private RaceSummary? _raceSummary;
+    private TrackBuilderHud? _trackBuilderHud;
 
     private PresetStore? _presetStore;
     private RaceRecordStore? _recordStore;
@@ -184,6 +192,28 @@ public partial class MainController : Node3D
             return _raceSummary!;
         }
     }
+
+    public TrackBuilderController TrackBuilder
+    {
+        get
+        {
+            EnsureInitialized();
+            return _trackBuilder!;
+        }
+    }
+
+    public TrackBuilderHud TrackBuilderHud
+    {
+        get
+        {
+            EnsureInitialized();
+            return _trackBuilderHud!;
+        }
+    }
+
+    public MapId ActiveMap => _activeMap;
+
+    public StadiumArenaController? StadiumArena => _stadiumArena;
 
     public DirectionalLight3D? SunLight => _sunLight;
 
@@ -353,12 +383,119 @@ public partial class MainController : Node3D
 
     // === Public State Transition & Action API ===
 
+    public void SwitchMap(MapId targetMap)
+    {
+        EnsureInitialized();
+        if (_activeMap == targetMap && _mapInstance is not null && GodotObject.IsInstanceValid(_mapInstance))
+        {
+            return;
+        }
+
+        LoadMapScene(targetMap);
+
+        if (_settingsPanel is not null)
+        {
+            ApplySettings(_settingsPanel.CurrentSettings);
+        }
+
+        _drone!.Freeze = false;
+        _drone.ResetToSpawn(_spawnTransform);
+        _prevDronePos = _spawnTransform.Origin;
+
+        if (_currentState == GameScreenState.MainMenu)
+        {
+            UpdateOrbitMenuCamera(0f);
+        }
+
+        RefreshMainMenuStatus();
+    }
+
+    public void EnterTrackBuilder()
+    {
+        EnsureInitialized();
+        if (_activeMap != MapId.StadiumArena)
+        {
+            SwitchMap(MapId.StadiumArena);
+        }
+
+        _currentState = GameScreenState.TrackBuilder;
+        _raceManager?.ClearCourse();
+        _raceManager?.SetGatesVisible(false);
+        _currentRunLapTimes.Clear();
+        _flightTimeSec = 0f;
+
+        // Review Focus #4: Release mouse capture, zero KBM sticks, pause DroneRig cleanly
+        _drone!.SetInputPaused(true);
+        _drone.Freeze = false;
+        _drone.CameraRig.OverlaySuppressed = true;
+        _drone.CameraRig.FisheyeEnabled = false;
+        _drone.CameraRig.ActiveCamera.Current = false;
+        _orbitMenuCamera!.Current = false;
+        GetTree().Paused = true;
+
+        _trackBuilder!.SetBuilderActive(true);
+        _trackBuilder.EditorCamera.Current = true;
+        _trackBuilderHud!.RefreshFromController();
+        SyncScreenVisibility();
+    }
+
+    public void StartStadiumTestFly()
+    {
+        EnsureInitialized();
+        if (_activeMap != MapId.StadiumArena)
+        {
+            SwitchMap(MapId.StadiumArena);
+        }
+
+        _trackBuilder!.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
+
+        SyncStadiumCourseForFreestyle();
+        StartFreestyle();
+    }
+
+    /// <summary>
+    /// Compiles the current Stadium Track Builder layout into a playable <see cref="RaceCourse"/>
+    /// and launches Time Trial racing. Returns <c>false</c> cleanly with status
+    /// <c>"PLACE AT LEAST 2 GATES TO RACE"</c> if fewer than 2 gates exist (Review Focus #3).
+    /// </summary>
+    public bool StartStadiumCustomRace(RaceFormat format = RaceFormat.ThreeLapRace)
+    {
+        EnsureInitialized();
+        if (_activeMap != MapId.StadiumArena)
+        {
+            SwitchMap(MapId.StadiumArena);
+        }
+
+        TrackCourseBuildResult build = _trackBuilder!.BuildCurrentRaceCourse();
+        if (!build.Success || build.Course is null)
+        {
+            string msg = build.ErrorMessage ?? CustomTrackDefinition.InsufficientGatesErrorMessage;
+            _trackBuilderHud!.ShowStatusToast(msg, isError: true, durationSec: 4.5f);
+            return false;
+        }
+
+        _trackBuilder.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
+
+        StartTimeTrial(format);
+        return true;
+    }
+
     public void StartFreestyle()
     {
         EnsureInitialized();
+        _trackBuilder!.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
+
+        if (_activeMap == MapId.StadiumArena)
+        {
+            SyncStadiumCourseForFreestyle();
+        }
+
         _activeFlightState = GameScreenState.FlyingFreestyle;
         _raceManager!.StopTimeTrial();
-        _raceManager.SetGatesVisible(_freestyleGatesVisible);
+        _raceManager.SetGatesVisible(_activeMap == MapId.StadiumArena ? (_raceManager.HasLoadedCourse && _freestyleGatesVisible) : _freestyleGatesVisible);
         _currentRunLapTimes.Clear();
         _flightTimeSec = 0f;
 
@@ -369,12 +506,46 @@ public partial class MainController : Node3D
         _osd!.ResetTransientState();
 
         EnterActiveFlight(GameScreenState.FlyingFreestyle);
-        _osd.ShowToast("FREE FLIGHT — BANDO FACTORY", 1.8f);
+        string toast = _activeMap == MapId.StadiumArena ? "FREE FLIGHT — STADIUM ARENA" : "FREE FLIGHT — BANDO FACTORY";
+        _osd.ShowToast(toast, 1.8f);
     }
 
     public void StartTimeTrial(RaceFormat format)
     {
         EnsureInitialized();
+
+        if (_activeMap == MapId.StadiumArena)
+        {
+            if (_trackBuilder!.PlacedGateCount < 2)
+            {
+                if (_trackBuilder.PlacedGateCount == 0 && _currentState != GameScreenState.TrackBuilder)
+                {
+                    _trackBuilder.LoadSampleCourse();
+                }
+                else
+                {
+                    EnterTrackBuilder();
+                    _trackBuilderHud!.ShowStatusToast(CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
+                    return;
+                }
+            }
+
+            TrackCourseBuildResult build = _trackBuilder.BuildCurrentRaceCourse();
+            if (!build.Success || build.Course is null)
+            {
+                EnterTrackBuilder();
+                _trackBuilderHud!.ShowStatusToast(build.ErrorMessage ?? CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
+                return;
+            }
+
+            _raceManager!.LoadCustomCourse(build.Course, _trackBuilder.GetOrderedGateObjects(), _trackBuilder.MaterialLibrary);
+            _trackBuilder.SetRaceGatesSuppressed(true);
+            _spawnTransform = _raceManager.GetSpawnTransform();
+        }
+
+        _trackBuilder!.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
+
         _activeFlightState = GameScreenState.FlyingTimeTrial;
         _activeRaceFormat = format;
         _currentRunLapTimes.Clear();
@@ -407,10 +578,15 @@ public partial class MainController : Node3D
         _drone!.SetInputPaused(true);
         GetTree().Paused = true;
 
+        string mapTag = _activeMap == MapId.StadiumArena ? "STADIUM ARENA" : "BANDO FACTORY";
         string subtitle = _activeFlightState == GameScreenState.FlyingTimeTrial
-            ? (_activeRaceFormat == RaceFormat.ThreeLapRace ? "TIME TRIAL — 3 LAP RACE" : "TIME TRIAL — ROLLING HOTLAP")
-            : "FREESTYLE — BANDO FACTORY";
-        _pauseMenu!.ConfigureContext(_activeFlightState == GameScreenState.FlyingTimeTrial, subtitle, _raceManager!.GatesVisible);
+            ? (_activeRaceFormat == RaceFormat.ThreeLapRace ? $"TIME TRIAL — 3 LAP RACE ({mapTag})" : $"TIME TRIAL — ROLLING HOTLAP ({mapTag})")
+            : $"FREESTYLE — {mapTag}";
+        _pauseMenu!.ConfigureContext(
+            _activeFlightState == GameScreenState.FlyingTimeTrial,
+            subtitle,
+            _raceManager!.GatesVisible,
+            showTrackBuilderButton: _activeMap == MapId.StadiumArena);
         SyncScreenVisibility();
     }
 
@@ -424,8 +600,22 @@ public partial class MainController : Node3D
     {
         EnsureInitialized();
         _currentState = GameScreenState.MainMenu;
+        _trackBuilder!.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
+
         _raceManager!.StopTimeTrial();
-        _raceManager.SetGatesVisible(true);
+        if (_activeMap == MapId.StadiumArena)
+        {
+            _raceManager.SetGatesVisible(false);
+            _trackBuilder.SetRaceGatesSuppressed(false);
+            _spawnTransform = _stadiumArena?.GetDefaultSpawnTransform() ?? new Transform3D(Basis.Identity, new Vector3(0f, 0.38f, 18f));
+        }
+        else
+        {
+            _raceManager.SetGatesVisible(true);
+            _spawnTransform = _raceManager.GetSpawnTransform();
+        }
+
         _currentRunLapTimes.Clear();
         _flightTimeSec = 0f;
 
@@ -438,6 +628,7 @@ public partial class MainController : Node3D
         _orbitMenuCamera!.Current = true;
         GetTree().Paused = true;
 
+        UpdateOrbitMenuCamera(0f);
         RefreshMainMenuStatus();
         SyncScreenVisibility();
     }
@@ -578,7 +769,8 @@ public partial class MainController : Node3D
         _osd!.ShowToast(_freestyleGatesVisible ? "RACE GATES: ON" : "RACE GATES: OFF", 1.4f);
         if (_currentState == GameScreenState.Paused)
         {
-            _pauseMenu!.ConfigureContext(false, "FREESTYLE — BANDO FACTORY", _freestyleGatesVisible);
+            string mapTag = _activeMap == MapId.StadiumArena ? "STADIUM ARENA" : "BANDO FACTORY";
+            _pauseMenu!.ConfigureContext(false, $"FREESTYLE — {mapTag}", _freestyleGatesVisible, showTrackBuilderButton: _activeMap == MapId.StadiumArena);
         }
     }
 
@@ -615,6 +807,8 @@ public partial class MainController : Node3D
     private void EnterActiveFlight(GameScreenState flightState)
     {
         _currentState = flightState;
+        _trackBuilder!.SetBuilderActive(false);
+        _trackBuilder.EditorCamera.Current = false;
         _orbitMenuCamera!.Current = false;
         _drone!.CameraRig.ActiveCamera.Current = true;
         _drone.CameraRig.OverlaySuppressed = false;
@@ -637,6 +831,10 @@ public partial class MainController : Node3D
 
             case GameScreenState.Paused:
                 ResumeFlight();
+                break;
+
+            case GameScreenState.TrackBuilder:
+                ReturnToMainMenu();
                 break;
 
             case GameScreenState.Tuning:
@@ -670,10 +868,15 @@ public partial class MainController : Node3D
         else
         {
             _currentState = GameScreenState.Paused;
+            string mapTag = _activeMap == MapId.StadiumArena ? "STADIUM ARENA" : "BANDO FACTORY";
             string subtitle = _activeFlightState == GameScreenState.FlyingTimeTrial
-                ? (_activeRaceFormat == RaceFormat.ThreeLapRace ? "TIME TRIAL — 3 LAP RACE" : "TIME TRIAL — ROLLING HOTLAP")
-                : "FREESTYLE — BANDO FACTORY";
-            _pauseMenu!.ConfigureContext(_activeFlightState == GameScreenState.FlyingTimeTrial, subtitle, _raceManager!.GatesVisible);
+                ? (_activeRaceFormat == RaceFormat.ThreeLapRace ? $"TIME TRIAL — 3 LAP RACE ({mapTag})" : $"TIME TRIAL — ROLLING HOTLAP ({mapTag})")
+                : $"FREESTYLE — {mapTag}";
+            _pauseMenu!.ConfigureContext(
+                _activeFlightState == GameScreenState.FlyingTimeTrial,
+                subtitle,
+                _raceManager!.GatesVisible,
+                showTrackBuilderButton: _activeMap == MapId.StadiumArena);
         }
 
         SyncScreenVisibility();
@@ -792,6 +995,8 @@ public partial class MainController : Node3D
             _drone.CameraRig.FisheyeEnabled = inFlight && settings.FisheyeEnabled;
             _drone.SetVideoSettings(settings.VideoMode, settings.AnalogStaticScale);
         }
+
+        RefreshMainMenuStatus();
     }
 
     private bool IsActivePresetRankedStock()
@@ -815,13 +1020,16 @@ public partial class MainController : Node3D
         string courseId = _raceManager.Course.CourseId;
         PersonalBestRecord? racePb = _recordStore?.GetPersonalBest(courseId, _activePreset.Id, RaceFormat.ThreeLapRace);
         PersonalBestRecord? hotlapPb = _recordStore?.GetPersonalBest(courseId, _activePreset.Id, RaceFormat.RollingHotlap);
+        TimeOfDayPreset tod = _settingsPanel?.CurrentSettings.TimeOfDay ?? TimeOfDayPreset.GoldenHour;
 
         _mainMenu.RefreshStatus(
             _activePreset,
             _drone.InputBridge.ActiveDeviceName,
             _drone.InputBridge.UsingKeyboardMouse,
             racePb,
-            hotlapPb);
+            hotlapPb,
+            _activeMap,
+            tod);
     }
 
     private bool IsMenuOrbitVisible() =>
@@ -865,6 +1073,117 @@ public partial class MainController : Node3D
         _calibrationWizard!.Visible = _currentState == GameScreenState.Calibration;
         _settingsPanel!.Visible = _currentState == GameScreenState.Settings;
         _raceSummary!.Visible = _currentState == GameScreenState.RaceSummary;
+        _trackBuilderHud!.Visible = _currentState == GameScreenState.TrackBuilder;
+    }
+
+    private void SyncStadiumCourseForFreestyle()
+    {
+        if (_activeMap != MapId.StadiumArena || _trackBuilder is null || _raceManager is null)
+        {
+            return;
+        }
+
+        if (_trackBuilder.PlacedGateCount >= 2)
+        {
+            TrackCourseBuildResult build = _trackBuilder.BuildCurrentRaceCourse();
+            if (build.Success && build.Course is not null)
+            {
+                _raceManager.LoadCustomCourse(build.Course, _trackBuilder.GetOrderedGateObjects(), _trackBuilder.MaterialLibrary);
+                _trackBuilder.SetRaceGatesSuppressed(true);
+                _spawnTransform = _raceManager.GetSpawnTransform();
+                return;
+            }
+        }
+
+        _raceManager.ClearCourse();
+        _trackBuilder.SetRaceGatesSuppressed(false);
+        _spawnTransform = _stadiumArena?.GetDefaultSpawnTransform() ?? new Transform3D(Basis.Identity, new Vector3(0f, 0.38f, 18f));
+    }
+
+    private void LoadMapScene(MapId targetMap)
+    {
+        if (_raceManager is not null && GodotObject.IsInstanceValid(_raceManager))
+        {
+            _raceManager.GatePassed -= OnRaceGatePassed;
+            _raceManager.LapCompleted -= OnRaceLapCompleted;
+            _raceManager.RaceFinished -= OnRaceFinished;
+        }
+
+        _trackBuilder?.UnbindArena();
+
+        if (_mapInstance is not null && GodotObject.IsInstanceValid(_mapInstance))
+        {
+            RemoveChild(_mapInstance);
+            _mapInstance.QueueFree();
+            _mapInstance = null;
+        }
+
+        _activeMap = targetMap;
+        string scenePath = targetMap == MapId.StadiumArena ? StadiumMapScenePath : BandoMapScenePath;
+        string nodeName = targetMap == MapId.StadiumArena ? "StadiumArena" : "BandoFactory";
+
+        _mapInstance = GetNodeOrNull<Node3D>(nodeName);
+        if (_mapInstance is null)
+        {
+            PackedScene? mapPacked = ResourceLoader.Load<PackedScene>(scenePath);
+            if (mapPacked is not null)
+            {
+                _mapInstance = mapPacked.Instantiate<Node3D>();
+                _mapInstance.Name = nodeName;
+                AddChild(_mapInstance);
+                MoveChild(_mapInstance, 0);
+            }
+            else
+            {
+                GD.PushError($"MainController: Failed to load {scenePath}.");
+                return;
+            }
+        }
+
+        _mapInstance.ProcessMode = ProcessModeEnum.Pausable;
+        _stadiumArena = _mapInstance as StadiumArenaController;
+        _atmosphere = _mapInstance.GetNodeOrNull<AtmosphereController>("AtmosphereController");
+        _raceManager = _mapInstance.GetNodeOrNull<RaceCourseManager>("RaceCourseManager");
+        _sunLight = _mapInstance.GetNodeOrNull<DirectionalLight3D>("SunLight");
+        _worldEnv = _mapInstance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
+
+        if (_raceManager is not null)
+        {
+            _raceManager.GatePassed += OnRaceGatePassed;
+            _raceManager.LapCompleted += OnRaceLapCompleted;
+            _raceManager.RaceFinished += OnRaceFinished;
+        }
+
+        if (targetMap == MapId.StadiumArena && _stadiumArena is not null)
+        {
+            _trackBuilder?.BindArena(_stadiumArena);
+            _spawnTransform = _stadiumArena.GetDefaultSpawnTransform();
+        }
+        else
+        {
+            _spawnTransform = _raceManager?.GetSpawnTransform() ?? new Transform3D(Basis.Identity, new Vector3(0f, 0.38f, 20f));
+        }
+    }
+
+    private void OnRaceGatePassed(int gateIndex, float splitDeltaSec)
+    {
+        _drone?.AudioEngine.TriggerGatePassSound(false);
+    }
+
+    private void OnRaceLapCompleted(int lapNumber, float lapTimeSec, bool isNewPb)
+    {
+        _currentRunLapTimes.Add(lapTimeSec);
+        _drone?.AudioEngine.TriggerGatePassSound(true);
+        string lapToast = isNewPb
+            ? $"NEW PB LAP  {OsdFormatter.FormatTimerMmSsCc(lapTimeSec)}"
+            : $"LAP  {OsdFormatter.FormatTimerMmSsCc(lapTimeSec)}";
+        _osd?.ShowToast(lapToast, 2.0f);
+    }
+
+    private void OnRaceFinished(float totalTimeSec, float bestLapSec, bool isNewPb, bool isRanked)
+    {
+        _drone?.AudioEngine.TriggerGatePassSound(true);
+        ShowRaceSummary(totalTimeSec, bestLapSec, isNewPb, isRanked);
     }
 
     private void EnsureInitialized()
@@ -880,30 +1199,12 @@ public partial class MainController : Node3D
         _presetStore = new PresetStore(ProjectSettings.GlobalizePath("user://presets"));
         _recordStore = new RaceRecordStore(ProjectSettings.GlobalizePath("user://records"));
 
-        // 1. Load 3D World (BandoFactory)
-        _mapInstance = GetNodeOrNull<Node3D>("BandoFactory");
-        if (_mapInstance is null)
-        {
-            PackedScene? mapPacked = ResourceLoader.Load<PackedScene>(MapScenePath);
-            if (mapPacked is not null)
-            {
-                _mapInstance = mapPacked.Instantiate<Node3D>();
-                _mapInstance.Name = "BandoFactory";
-                AddChild(_mapInstance);
-            }
-            else
-            {
-                GD.PushError($"MainController: Failed to load {MapScenePath}.");
-                return;
-            }
-        }
+        // 0. Stadium Track Builder Controller (ProcessMode.Always so editing works while DroneRig is paused)
+        _trackBuilder = new TrackBuilderController();
+        AddChild(_trackBuilder);
 
-        _mapInstance.ProcessMode = ProcessModeEnum.Pausable;
-        _atmosphere = _mapInstance.GetNodeOrNull<AtmosphereController>("AtmosphereController");
-        _raceManager = _mapInstance.GetNodeOrNull<RaceCourseManager>("RaceCourseManager");
-        _sunLight = _mapInstance.GetNodeOrNull<DirectionalLight3D>("SunLight");
-        _worldEnv = _mapInstance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
-        _spawnTransform = _raceManager?.GetSpawnTransform() ?? new Transform3D(Basis.Identity, new Vector3(0f, 0.38f, 20f));
+        // 1. Load 3D World (Default: BandoFactory)
+        LoadMapScene(MapId.BandoFactory);
 
         // 2. Load 3D DroneRig
         _drone = GetNodeOrNull<DroneRig>("DroneRig");
@@ -974,6 +1275,7 @@ public partial class MainController : Node3D
         _calibrationWizard = new CalibrationWizard();
         _settingsPanel = new SettingsPanel();
         _raceSummary = new RaceSummary();
+        _trackBuilderHud = new TrackBuilderHud();
 
         _menuLayer.AddChild(_mainMenu);
         _menuLayer.AddChild(_pauseMenu);
@@ -981,7 +1283,9 @@ public partial class MainController : Node3D
         _menuLayer.AddChild(_calibrationWizard);
         _menuLayer.AddChild(_settingsPanel);
         _menuLayer.AddChild(_raceSummary);
+        _menuLayer.AddChild(_trackBuilderHud);
 
+        _trackBuilderHud.BindController(_trackBuilder);
         _tuningPanel.Initialize(_presetStore, _activePreset, _simOptions);
         SimSettings loadedSettings = _settingsPanel.LoadFromDisk();
         ApplySettings(loadedSettings);
@@ -1010,30 +1314,13 @@ public partial class MainController : Node3D
         };
         _drone.InputBridge.ControllerChanged += (_, _, _) => RefreshMainMenuStatus();
 
-        // RaceCourseManager events
-        if (_raceManager is not null)
-        {
-            _raceManager.GatePassed += (_, _) => _drone.AudioEngine.TriggerGatePassSound(false);
-            _raceManager.LapCompleted += (_, lapTimeSec, isNewPb) =>
-            {
-                _currentRunLapTimes.Add(lapTimeSec);
-                _drone.AudioEngine.TriggerGatePassSound(true);
-                string lapToast = isNewPb
-                    ? $"NEW PB LAP  {OsdFormatter.FormatTimerMmSsCc(lapTimeSec)}"
-                    : $"LAP  {OsdFormatter.FormatTimerMmSsCc(lapTimeSec)}";
-                _osd!.ShowToast(lapToast, 2.0f);
-            };
-            _raceManager.RaceFinished += (totalTimeSec, bestLapSec, isNewPb, isRanked) =>
-            {
-                _drone.AudioEngine.TriggerGatePassSound(true);
-                ShowRaceSummary(totalTimeSec, bestLapSec, isNewPb, isRanked);
-            };
-        }
-
         // MainMenu actions
         _mainMenu!.FreeFlightRequested += StartFreestyle;
         _mainMenu.ThreeLapRaceRequested += () => StartTimeTrial(RaceFormat.ThreeLapRace);
         _mainMenu.HotlapRequested += () => StartTimeTrial(RaceFormat.RollingHotlap);
+        _mainMenu.TrackBuilderRequested += EnterTrackBuilder;
+        _mainMenu.MapSelected += SwitchMap;
+        _mainMenu.TimeOfDaySelected += tod => _settingsPanel!.SetTimeOfDay(tod, persist: true);
         _mainMenu.TuningRequested += OpenTuning;
         _mainMenu.CalibrationRequested += OpenCalibration;
         _mainMenu.SettingsRequested += OpenSettings;
@@ -1044,10 +1331,16 @@ public partial class MainController : Node3D
         _pauseMenu!.ResumeRequested += ResumeFlight;
         _pauseMenu.ResetRequested += HandleResetRequested;
         _pauseMenu.ToggleGatesRequested += ToggleFreestyleGates;
+        _pauseMenu.TrackBuilderRequested += EnterTrackBuilder;
         _pauseMenu.TuningRequested += OpenTuning;
         _pauseMenu.CalibrationRequested += OpenCalibration;
         _pauseMenu.SettingsRequested += OpenSettings;
         _pauseMenu.MainMenuRequested += ReturnToMainMenu;
+
+        // TrackBuilderHud actions
+        _trackBuilderHud!.TestFlyRequested += StartStadiumTestFly;
+        _trackBuilderHud.RaceTrackRequested += () => StartStadiumCustomRace(RaceFormat.ThreeLapRace);
+        _trackBuilderHud.ExitToMenuRequested += ReturnToMainMenu;
 
         // TuningPanel actions
         _tuningPanel!.PresetApplied += preset =>
