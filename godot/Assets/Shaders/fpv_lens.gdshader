@@ -17,6 +17,11 @@ uniform float chroma_bleed : hint_range(0.0, 1.0) = 0.04;
 uniform float impact_breakout : hint_range(0.0, 1.0) = 0.0;
 uniform float scanline_strength : hint_range(0.0, 1.0) = 0.14;
 
+// Raycast-occluded optical sun lens glare (fed by FpvCameraRig)
+uniform vec2 sun_screen_uv = vec2(0.5, 0.5);
+uniform float sun_glare_strength : hint_range(0.0, 2.0) = 0.0;
+uniform vec3 sun_glare_color : source_color = vec3(1.0, 0.78, 0.44);
+
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
@@ -34,6 +39,30 @@ vec2 apply_barrel(vec2 centered, float k, float zoom) {
 	float r2 = dot(centered, centered);
 	vec2 distorted = centered * (1.0 + k * r2) * zoom;
 	return clamp(distorted * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+}
+
+vec3 compute_sun_glare(vec2 scene_uv, vec2 sun_uv, float strength, vec3 tint, vec2 pixel_size) {
+	if (strength <= 0.001) {
+		return vec3(0.0);
+	}
+	float aspect = pixel_size.y / max(pixel_size.x, 1e-5);
+	vec2 d = scene_uv - sun_uv;
+	vec2 da = vec2(d.x * aspect, d.y);
+	float dist = length(da);
+
+	// Soft wide-angle FPV optical solar bloom + gentle horizontal anamorphic lens streak
+	float core_halo = exp(-dist * 5.8) * 0.42 + exp(-dist * 2.0) * 0.16;
+	float anamorphic_streak = exp(-abs(d.y) * 26.0) * exp(-abs(d.x) * 2.8) * 0.24;
+
+	// Subtle secondary internal lens ghost opposite screen center
+	vec2 ghost_uv = vec2(1.0) - sun_uv;
+	vec2 dg = (scene_uv - ghost_uv) * vec2(aspect, 1.0);
+	float ghost_ring = exp(-pow(length(dg) - 0.045, 2.0) * 580.0) * 0.055;
+	float ghost_dot = exp(-length(dg * 1.4) * 14.0) * 0.045;
+
+	vec3 streak_tint = mix(tint, vec3(1.0, 0.94, 0.84), 0.35);
+	vec3 glare = tint * (core_halo + ghost_ring + ghost_dot) + streak_tint * anamorphic_streak;
+	return glare * strength;
 }
 
 void fragment() {
@@ -64,7 +93,8 @@ void fragment() {
 		hd_col.b = texture(screen_texture, uv_b).b;
 
 		float hd_vig = smoothstep(0.58, 1.68, r2) * (vignette_strength * 0.85 + speed_factor * 0.22);
-		final_color = hd_col * (1.0 - clamp(hd_vig, 0.0, 0.58));
+		vec3 hd_glare = compute_sun_glare(uv_g, sun_screen_uv, sun_glare_strength, sun_glare_color, SCREEN_PIXEL_SIZE);
+		final_color = hd_col * (1.0 - clamp(hd_vig, 0.0, 0.58)) + hd_glare;
 	} else {
 		// Mode 0: ANALOG 5.8 GHz VTX FPV GOGGLES
 		float t = TIME;
@@ -147,7 +177,8 @@ void fragment() {
 		color *= (1.0 - scanline_strength * 0.24 * scan);
 
 		float vignette = smoothstep(0.54, 1.66, r2) * (vignette_strength + speed_factor * 0.24 + glitch * 0.14);
-		final_color = color * (1.0 - clamp(vignette, 0.0, 0.68));
+		vec3 analog_glare = compute_sun_glare(uv_g, sun_screen_uv, sun_glare_strength * 0.92, sun_glare_color, SCREEN_PIXEL_SIZE);
+		final_color = color * (1.0 - clamp(vignette, 0.0, 0.68)) + analog_glare;
 	}
 
 	COLOR = vec4(final_color, 1.0);

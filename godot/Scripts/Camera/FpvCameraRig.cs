@@ -2,6 +2,7 @@ using System;
 using Godot;
 using HolyFpv.Core.Presets;
 using HolyFpv.Core.Video;
+using HolyFpv.Godot.Maps;
 using HolyFpv.Godot.Simulation;
 
 namespace HolyFpv.Godot.Camera;
@@ -29,6 +30,9 @@ public partial class FpvCameraRig : Node3D
     private const float ChaseHeightOffsetM = 0.45f;
     private const float ChaseFovDeg = 82f;
     private const float ChaseSnapDistanceM = 12f;
+    private const float SunOcclusionRaycastIntervalSec = 1f / 30f;
+    private const float SunOcclusionRayDistanceM = 350f;
+    private const float SunVisibilitySmoothTauSec = 0.08f;
 
     private static readonly Vector3 FpvNoseLocalOffset = new(0f, 0.052f, -0.095f);
     private static readonly Vector3 DefaultLosOrigin = new(0f, 1.8f, 22.5f);
@@ -45,6 +49,7 @@ public partial class FpvCameraRig : Node3D
     private CanvasLayer? _lensLayer;
     private ColorRect? _lensRect;
     private ShaderMaterial? _lensMaterial;
+    private AtmosphereController? _atmosphere;
 
     private VtxSignalState _lastVtxSignal;
     private Vector3 _chasePosition = new(0f, 0.85f, 21.35f);
@@ -52,6 +57,15 @@ public partial class FpvCameraRig : Node3D
     private bool _chaseInitialized;
     private float _shakePhase;
     private bool _initialized;
+
+    // Raycast-occluded sun lens glare state (30 Hz zero-alloc cached query)
+    private PhysicsRayQueryParameters3D? _sunRayQuery;
+    private global::Godot.Collections.Array<Rid>? _sunExcludeArray;
+    private float _sunRayAccumSec = SunOcclusionRaycastIntervalSec;
+    private bool _sunUnobstructed;
+    private float _sunVisibility;
+    private float _currentSunGlareStrength;
+    private Vector2 _currentSunScreenUv = new(0.5f, 0.5f);
 
     public CameraViewMode ViewMode
     {
@@ -136,6 +150,12 @@ public partial class FpvCameraRig : Node3D
 
     public VtxSignalState LastVtxSignal => _lastVtxSignal;
 
+    public float SunVisibility => _sunVisibility;
+
+    public float SunGlareStrength => _currentSunGlareStrength;
+
+    public bool IsSunUnobstructed => _sunUnobstructed;
+
     public Vector3 LineOfSightOrigin { get; set; } = DefaultLosOrigin;
 
     public Camera3D ActiveCamera
@@ -150,6 +170,11 @@ public partial class FpvCameraRig : Node3D
     public override void _Ready()
     {
         EnsureInitialized();
+    }
+
+    public void SetAtmosphere(AtmosphereController? atmosphere)
+    {
+        _atmosphere = atmosphere;
     }
 
     public void ApplyDroneCameraSettings(QuadParameters quad)
@@ -207,14 +232,17 @@ public partial class FpvCameraRig : Node3D
         {
             case CameraViewMode.Fpv:
                 UpdateFpvCamera(droneTf, clampedShake, safeSpeed, safeDt);
+                UpdateSunLensGlare(drone, safeDt);
                 break;
 
             case CameraViewMode.Chase:
                 UpdateChaseCamera(droneTf, safeDt);
+                ClearSunLensGlare();
                 break;
 
             case CameraViewMode.LineOfSight:
                 UpdateLineOfSightCamera(droneTf.Origin);
+                ClearSunLensGlare();
                 break;
         }
 
@@ -304,6 +332,169 @@ public partial class FpvCameraRig : Node3D
 
         SafeLookAtFromPosition(_camera!, LineOfSightOrigin, dronePos);
         _camera!.Fov = zoomFov;
+    }
+
+    private void ClearSunLensGlare()
+    {
+        _sunVisibility = 0f;
+        _currentSunGlareStrength = 0f;
+        _sunUnobstructed = false;
+        _lensMaterial?.SetShaderParameter("sun_glare_strength", 0f);
+    }
+
+    private AtmosphereController? ResolveAtmosphere()
+    {
+        if (_atmosphere is not null && GodotObject.IsInstanceValid(_atmosphere))
+        {
+            return _atmosphere;
+        }
+
+        if (!IsInsideTree())
+        {
+            return null;
+        }
+
+        Node? root = GetTree()?.CurrentScene;
+        if (root is not null)
+        {
+            _atmosphere = FindAtmosphereRecursive(root);
+        }
+
+        return _atmosphere;
+    }
+
+    private static AtmosphereController? FindAtmosphereRecursive(Node node)
+    {
+        if (node is AtmosphereController atmo)
+        {
+            return atmo;
+        }
+
+        foreach (Node child in node.GetChildren())
+        {
+            AtmosphereController? found = FindAtmosphereRecursive(child);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void UpdateSunLensGlare(DroneRig drone, float dt)
+    {
+        if (_lensMaterial is null || _camera is null || _overlaySuppressed || _videoMode == VideoFeedMode.Clean)
+        {
+            ClearSunLensGlare();
+            return;
+        }
+
+        AtmosphereController? atmo = ResolveAtmosphere();
+        float baseIntensity = atmo?.ActiveSunGlareIntensity ?? 0f;
+        if (baseIntensity <= 0.001f)
+        {
+            ClearSunLensGlare();
+            return;
+        }
+
+        Vector3 sunDir = atmo!.ActiveSunDirection;
+        if (sunDir.LengthSquared() < 1e-6f)
+        {
+            ClearSunLensGlare();
+            return;
+        }
+
+        Vector3 camPos = _camera.GlobalPosition;
+        Vector3 camFwd = -_camera.GlobalBasis.Z;
+        float sunDot = camFwd.Dot(sunDir);
+
+        if (sunDot <= 0.12f)
+        {
+            _sunUnobstructed = false;
+            float fadeAlpha = 1f - MathF.Exp(-dt / SunVisibilitySmoothTauSec);
+            _sunVisibility = MathF.Max(0f, _sunVisibility * (1f - fadeAlpha));
+            _currentSunGlareStrength = 0f;
+            _lensMaterial.SetShaderParameter("sun_glare_strength", 0f);
+            return;
+        }
+
+        // Single 30 Hz zero-alloc occlusion raycast from camera toward the sun (350m, excluding drone RID)
+        _sunRayAccumSec += dt;
+        if (_sunRayAccumSec >= SunOcclusionRaycastIntervalSec)
+        {
+            _sunRayAccumSec = 0f;
+            _sunUnobstructed = CheckSunUnobstructed(drone, camPos, sunDir);
+        }
+
+        float targetVis = _sunUnobstructed ? 1f : 0f;
+        float alpha = 1f - MathF.Exp(-dt / SunVisibilitySmoothTauSec);
+        _sunVisibility += (targetVis - _sunVisibility) * alpha;
+
+        Viewport? vp = GetViewport();
+        Vector2 vpSize = vp is not null ? vp.GetVisibleRect().Size : new Vector2(1280f, 720f);
+        if (vpSize.X < 1f || vpSize.Y < 1f)
+        {
+            vpSize = new Vector2(1280f, 720f);
+        }
+
+        Vector2 screenPx = _camera.UnprojectPosition(camPos + (sunDir * 100f));
+        Vector2 sunUv = new(screenPx.X / vpSize.X, screenPx.Y / vpSize.Y);
+        _currentSunScreenUv = sunUv;
+
+        // Smooth edge rolloff so flare enters/exits naturally near viewport borders
+        float edgeDist = MathF.Max(MathF.Abs(sunUv.X - 0.5f), MathF.Abs(sunUv.Y - 0.5f));
+        float screenFade = 1f - Mathf.SmoothStep(0.45f, 0.78f, edgeDist);
+        float angleFade = Mathf.SmoothStep(0.15f, 0.88f, sunDot);
+        float glareStrength = Math.Clamp(baseIntensity * _sunVisibility * screenFade * angleFade, 0f, 1.5f);
+
+        _currentSunGlareStrength = glareStrength;
+        _lensMaterial.SetShaderParameter("sun_screen_uv", sunUv);
+        _lensMaterial.SetShaderParameter("sun_glare_strength", glareStrength);
+        _lensMaterial.SetShaderParameter("sun_glare_color", atmo.ActiveSunGlareColor);
+    }
+
+    private bool CheckSunUnobstructed(DroneRig drone, Vector3 camPos, Vector3 sunDir)
+    {
+        if (!IsInsideTree())
+        {
+            return false;
+        }
+
+        PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
+        if (spaceState is null)
+        {
+            return false;
+        }
+
+        _sunExcludeArray ??= new global::Godot.Collections.Array<Rid>();
+        Rid droneRid = drone.GetRid();
+        if (droneRid.IsValid)
+        {
+            if (_sunExcludeArray.Count == 0)
+            {
+                _sunExcludeArray.Add(droneRid);
+            }
+            else if (_sunExcludeArray[0] != droneRid)
+            {
+                _sunExcludeArray[0] = droneRid;
+            }
+        }
+
+        _sunRayQuery ??= new PhysicsRayQueryParameters3D
+        {
+            CollisionMask = 1,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            HitFromInside = false,
+        };
+
+        _sunRayQuery.From = camPos;
+        _sunRayQuery.To = camPos + (sunDir * SunOcclusionRayDistanceM);
+        _sunRayQuery.Exclude = _sunExcludeArray;
+
+        global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(_sunRayQuery);
+        return hit.Count == 0;
     }
 
     private static void SafeLookAtFromPosition(Camera3D camera, Vector3 from, Vector3 target)
@@ -417,7 +608,9 @@ public partial class FpvCameraRig : Node3D
 
         bool showLens = !_overlaySuppressed
             && _viewMode == CameraViewMode.Fpv
-            && (_fisheyeEnabled || _videoMode == VideoFeedMode.AnalogVtx)
+            && (_fisheyeEnabled
+                || _videoMode == VideoFeedMode.AnalogVtx
+                || (_videoMode == VideoFeedMode.DigitalHd && _currentSunGlareStrength > 0.002f))
             && _lensMaterial is not null;
 
         _lensLayer.Visible = showLens;
