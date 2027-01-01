@@ -20,6 +20,7 @@ public partial class PropAudioEngine : Node
 
     private static readonly float[] MotorDetune = [0.985f, 1.012f, 0.992f, 1.018f];
     private static readonly float[] MotorPan = [-0.22f, 0.22f, -0.18f, 0.18f];
+    private static readonly Vector2[] SilenceBuffer = new Vector2[MaxFramesPerFill];
 
     private sealed class ImpactVoice
     {
@@ -40,6 +41,8 @@ public partial class PropAudioEngine : Node
     private readonly float[] _targetRpms = new float[4];
     private readonly float[] _smoothedRpms = new float[4];
     private readonly float[] _motorPhases = new float[4];
+    private readonly Vector2[] _motorBuffer = new Vector2[MaxFramesPerFill];
+    private readonly Vector2[] _sfxBuffer = new Vector2[MaxFramesPerFill];
     private readonly List<ImpactVoice> _impactVoices = new();
     private readonly List<ChimeVoice> _chimeVoices = new();
 
@@ -342,8 +345,10 @@ public partial class PropAudioEngine : Node
 
             left = MathF.Tanh(left);
             right = MathF.Tanh(right);
-            _motorPlayback.PushFrame(new Vector2(left, right));
+            _motorBuffer[f] = new Vector2(left, right);
         }
+
+        _motorPlayback.PushBuffer(_motorBuffer.AsSpan(0, framesAvailable));
     }
 
     private void FillSfxBuffer()
@@ -361,11 +366,7 @@ public partial class PropAudioEngine : Node
 
         if (_impactVoices.Count == 0 && _chimeVoices.Count == 0)
         {
-            for (int f = 0; f < framesAvailable; f++)
-            {
-                _sfxPlayback.PushFrame(Vector2.Zero);
-            }
-
+            _sfxPlayback.PushBuffer(SilenceBuffer.AsSpan(0, framesAvailable));
             return;
         }
 
@@ -426,8 +427,10 @@ public partial class PropAudioEngine : Node
             }
 
             float sample = MathF.Tanh(mix * sfxGain);
-            _sfxPlayback.PushFrame(new Vector2(sample, sample));
+            _sfxBuffer[f] = new Vector2(sample, sample);
         }
+
+        _sfxPlayback.PushBuffer(_sfxBuffer.AsSpan(0, framesAvailable));
     }
 
     private float NextWhiteNoise()

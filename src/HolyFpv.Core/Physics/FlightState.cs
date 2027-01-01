@@ -30,4 +30,7 @@ public sealed record FlightState
     public bool[] PropBent { get; init; } = new bool[4];
     public bool[] MotorBroken { get; init; } = new bool[4];
     public float VibrationLevel { get; init; }
+
+    public float GroundEffectFactor { get; init; } = 1.0f;
+    public Vector3 AmbientWindWorld { get; init; } = Vector3.Zero;
 }
