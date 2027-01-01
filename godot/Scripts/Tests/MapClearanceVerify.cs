@@ -78,9 +78,13 @@ public partial class MapClearanceVerify : Node3D
         {
             failures.Add($"Expected StaticObstacles BandoMapColliders with >= 5 trimesh colliders, got {colliders?.GeneratedColliderCount ?? 0}.");
         }
+        else if (colliders.UpgradedPbrSurfaceCount < 10)
+        {
+            failures.Add($"Expected StaticObstacles BandoMapColliders to upgrade >= 10 PBR surfaces, got {colliders.UpgradedPbrSurfaceCount}.");
+        }
         else
         {
-            GD.Print($"[PASS] Trimesh static colliders generated on {colliders.GeneratedColliderCount} imported GLB meshes.");
+            GD.Print($"[PASS] Trimesh static colliders generated on {colliders.GeneratedColliderCount} imported GLB meshes ({colliders.UpgradedPbrSurfaceCount} PBR surfaces upgraded).");
         }
 
         Marker3D? spawnPoint = map.GetNodeOrNull<Marker3D>("SpawnPoint");

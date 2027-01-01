@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using HolyFpv.Core.Presets;
+using HolyFpv.Core.Video;
 using HolyFpv.Godot.Simulation;
 
 namespace HolyFpv.Godot.Camera;
@@ -13,8 +14,8 @@ public enum CameraViewMode
 }
 
 /// <summary>
-/// Manages FPV nose-mounted camera (with configurable uptilt, FOV, micro-shake, and optional
-/// single-pass barrel distortion + speed vignette shader), smooth spring-damped Chase camera,
+/// Manages FPV nose-mounted camera (with configurable uptilt, FOV, micro-shake, barrel distortion,
+/// and 5.8 GHz Analog VTX / Digital HD / Clean goggle feed shader), smooth spring-damped Chase camera,
 /// and launchpad Line-of-Sight tracking camera.
 /// </summary>
 public partial class FpvCameraRig : Node3D
@@ -33,15 +34,19 @@ public partial class FpvCameraRig : Node3D
     private static readonly Vector3 DefaultLosOrigin = new(0f, 1.8f, 22.5f);
 
     private CameraViewMode _viewMode = CameraViewMode.Fpv;
+    private VideoFeedMode _videoMode = VideoFeedMode.AnalogVtx;
+    private float _analogStaticScale = 1.0f;
     private float _uptiltDeg = 25f;
     private float _fovDeg = 115f;
     private bool _fisheyeEnabled = true;
+    private bool _overlaySuppressed;
 
     private Camera3D? _camera;
     private CanvasLayer? _lensLayer;
     private ColorRect? _lensRect;
     private ShaderMaterial? _lensMaterial;
 
+    private VtxSignalState _lastVtxSignal;
     private Vector3 _chasePosition = new(0f, 0.85f, 21.35f);
     private Vector3 _chaseForward = Vector3.Forward;
     private bool _chaseInitialized;
@@ -60,6 +65,27 @@ public partial class FpvCameraRig : Node3D
             }
 
             UpdateLensOverlayVisibility();
+        }
+    }
+
+    public VideoFeedMode VideoMode
+    {
+        get => _videoMode;
+        set
+        {
+            _videoMode = value;
+            SyncVideoUniforms();
+            UpdateLensOverlayVisibility();
+        }
+    }
+
+    public float AnalogStaticScale
+    {
+        get => _analogStaticScale;
+        set
+        {
+            _analogStaticScale = float.IsFinite(value) ? Math.Clamp(value, 0f, 1.5f) : 1.0f;
+            SyncVideoUniforms();
         }
     }
 
@@ -88,9 +114,27 @@ public partial class FpvCameraRig : Node3D
         set
         {
             _fisheyeEnabled = value;
+            SyncVideoUniforms();
             UpdateLensOverlayVisibility();
         }
     }
+
+    /// <summary>
+    /// Suppresses the FPV lens/analog goggle overlay while an external camera (e.g., Main Menu orbit) is active.
+    /// </summary>
+    public bool OverlaySuppressed
+    {
+        get => _overlaySuppressed;
+        set
+        {
+            _overlaySuppressed = value;
+            UpdateLensOverlayVisibility();
+        }
+    }
+
+    public bool IsLensOverlayVisible => _lensLayer is not null && _lensLayer.Visible;
+
+    public VtxSignalState LastVtxSignal => _lastVtxSignal;
 
     public Vector3 LineOfSightOrigin { get; set; } = DefaultLosOrigin;
 
@@ -114,6 +158,14 @@ public partial class FpvCameraRig : Node3D
         EnsureInitialized();
         UptiltDeg = quad.CameraUptiltDeg;
         FovDeg = quad.CameraFovDeg;
+    }
+
+    public void ApplyVtxSignal(VtxSignalState signal)
+    {
+        EnsureInitialized();
+        _lastVtxSignal = signal;
+        SyncVideoUniforms();
+        UpdateLensOverlayVisibility();
     }
 
     public void AdjustUptilt(float deltaDeg)
@@ -331,9 +383,29 @@ public partial class FpvCameraRig : Node3D
             _lensMaterial.SetShaderParameter("vignette_strength", 0.16f);
             _lensMaterial.SetShaderParameter("speed_factor", 0f);
             _lensRect.Material = _lensMaterial;
+            SyncVideoUniforms();
         }
 
         UpdateLensOverlayVisibility();
+    }
+
+    private void SyncVideoUniforms()
+    {
+        if (_lensMaterial is null)
+        {
+            return;
+        }
+
+        bool isAnalog = _videoMode == VideoFeedMode.AnalogVtx;
+        float scanlines = isAnalog ? Math.Clamp(0.14f * _analogStaticScale, 0f, 0.35f) : 0f;
+
+        _lensMaterial.SetShaderParameter("video_mode", (int)_videoMode);
+        _lensMaterial.SetShaderParameter("fisheye_enabled", _fisheyeEnabled);
+        _lensMaterial.SetShaderParameter("static_intensity", isAnalog ? Math.Clamp(_lastVtxSignal.StaticIntensity, 0f, 1f) : 0f);
+        _lensMaterial.SetShaderParameter("rolling_glitch", isAnalog ? Math.Clamp(_lastVtxSignal.RollingGlitch, 0f, 1f) : 0f);
+        _lensMaterial.SetShaderParameter("chroma_bleed", isAnalog ? Math.Clamp(_lastVtxSignal.ChromaBleed, 0f, 1f) : 0f);
+        _lensMaterial.SetShaderParameter("impact_breakout", isAnalog ? Math.Clamp(_lastVtxSignal.ImpactBreakout, 0f, 1f) : 0f);
+        _lensMaterial.SetShaderParameter("scanline_strength", scanlines);
     }
 
     private void UpdateLensOverlayVisibility()
@@ -343,7 +415,11 @@ public partial class FpvCameraRig : Node3D
             return;
         }
 
-        bool showLens = _viewMode == CameraViewMode.Fpv && _fisheyeEnabled && _lensMaterial is not null;
+        bool showLens = !_overlaySuppressed
+            && _viewMode == CameraViewMode.Fpv
+            && (_fisheyeEnabled || _videoMode == VideoFeedMode.AnalogVtx)
+            && _lensMaterial is not null;
+
         _lensLayer.Visible = showLens;
         _lensRect.Visible = showLens;
     }
