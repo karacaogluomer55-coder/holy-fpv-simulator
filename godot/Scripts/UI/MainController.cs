@@ -764,6 +764,18 @@ public partial class MainController : Node3D
         _settingsPanel!.SetTimeOfDay(timeOfDay, persist: false);
     }
 
+    public void ApplyWindPreset(WindPreset windPreset)
+    {
+        EnsureInitialized();
+        _settingsPanel!.SetWindPreset(windPreset, persist: false);
+    }
+
+    public void ApplyRenderScaleMode(RenderScaleMode renderScaleMode)
+    {
+        EnsureInitialized();
+        _settingsPanel!.SetRenderScaleMode(renderScaleMode, persist: false);
+    }
+
     public void ApplyVideoSettings(VideoFeedMode mode, float analogStaticScale = 1.0f)
     {
         EnsureInitialized();
@@ -991,6 +1003,9 @@ public partial class MainController : Node3D
 
         if (_drone is not null)
         {
+            _drone.WindPreset = settings.WindPreset;
+            _drone.CameraRig.SetAtmosphere(_atmosphere);
+
             _drone.AudioEngine.MasterVolume = settings.MasterVolume;
             _drone.AudioEngine.MotorVolume = settings.MotorVolume;
             _drone.AudioEngine.WindVolume = settings.WindVolume;
@@ -1155,6 +1170,7 @@ public partial class MainController : Node3D
         _raceManager = _mapInstance.GetNodeOrNull<RaceCourseManager>("RaceCourseManager");
         _sunLight = _mapInstance.GetNodeOrNull<DirectionalLight3D>("SunLight");
         _worldEnv = _mapInstance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
+        _drone?.CameraRig.SetAtmosphere(_atmosphere);
 
         if (_raceManager is not null)
         {

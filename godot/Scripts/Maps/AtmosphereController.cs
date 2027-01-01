@@ -19,6 +19,13 @@ public enum TimeOfDayPreset
     NightNeon = 2,
 }
 
+public enum RenderScaleMode
+{
+    Native100 = 0,
+    FsrQuality80 = 1,
+    FsrPerformance67 = 2,
+}
+
 /// <summary>
 /// Reusable per-map Forward+ lighting, atmosphere, sky, puddle-wetness, reflection probe,
 /// and night floodlight controller shared across BandoFactory and future arenas (e.g. StadiumArena).
@@ -26,6 +33,7 @@ public enum TimeOfDayPreset
 public partial class AtmosphereController : Node
 {
     private readonly List<Light3D> _nightLights = new();
+    private readonly List<Light3D> _interiorFillLights = new();
     private readonly List<ReflectionProbe> _reflectionProbes = new();
     private readonly List<ShaderMaterial> _wetGroundMaterials = new();
 
@@ -41,9 +49,40 @@ public partial class AtmosphereController : Node
 
     public TimeOfDayPreset ActiveTimeOfDay { get; private set; } = TimeOfDayPreset.GoldenHour;
 
+    public RenderScaleMode ActiveRenderScaleMode { get; private set; } = RenderScaleMode.Native100;
+
     public bool NightLightsEnabled { get; private set; }
 
     public float ActivePuddleWetness { get; private set; } = 0.62f;
+
+    /// <summary>
+    /// Normalized world-space vector pointing toward the active directional sun/moon disc.
+    /// </summary>
+    public Vector3 ActiveSunDirection { get; private set; } = new Vector3(-0.779f, 0.342f, 0.525f).Normalized();
+
+    /// <summary>
+    /// Optical sun lens glare base intensity for the current Time of Day (0 in NightNeon).
+    /// </summary>
+    public float ActiveSunGlareIntensity { get; private set; } = 0.82f;
+
+    /// <summary>
+    /// Optical sun lens glare tint color for the current Time of Day.
+    /// </summary>
+    public Color ActiveSunGlareColor { get; private set; } = new(1.0f, 0.78f, 0.44f);
+
+    public bool HasPhysicalSkyShader
+    {
+        get
+        {
+            EnsureDiscovered();
+            if (_worldEnv?.Environment?.Sky?.SkyMaterial is ShaderMaterial sm && sm.Shader is not null)
+            {
+                return sm.Shader.ResourcePath.Contains("realistic_sky", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
+    }
 
     public int DiscoveredNightLightCount
     {
@@ -67,7 +106,7 @@ public partial class AtmosphereController : Node
     {
         ProcessMode = ProcessModeEnum.Always;
         EnsureDiscovered();
-        Apply(ActiveQuality, ActiveTimeOfDay, GetViewport());
+        Apply(ActiveQuality, ActiveTimeOfDay, GetViewport(), ActiveRenderScaleMode);
     }
 
     public override void _Process(double delta)
@@ -89,21 +128,28 @@ public partial class AtmosphereController : Node
 
     /// <summary>
     /// Applies Forward+ graphics quality tier (SSR, SSAO, Volumetric Fog, SDFGI, ACES Glow,
-    /// shadows, MSAA/FXAA, 3D render scale) and Time of Day lighting/sky/wetness/floodlights.
+    /// shadows, MSAA/FXAA, FSR 1.0 3D render scale) and Time of Day lighting/sky/wetness/floodlights.
     /// </summary>
-    public void Apply(GraphicsQualityPreset quality, TimeOfDayPreset timeOfDay, Viewport? viewport = null)
+    public void Apply(
+        GraphicsQualityPreset quality,
+        TimeOfDayPreset timeOfDay,
+        Viewport? viewport = null,
+        RenderScaleMode renderScaleMode = RenderScaleMode.Native100)
     {
         EnsureDiscovered();
         bool timeOfDayChanged = _lastAppliedTimeOfDay.HasValue && _lastAppliedTimeOfDay.Value != timeOfDay;
         ActiveQuality = quality;
         ActiveTimeOfDay = timeOfDay;
+        ActiveRenderScaleMode = renderScaleMode;
         _lastAppliedTimeOfDay = timeOfDay;
 
         GodotEnvironment? env = _worldEnv?.Environment;
-        ProceduralSkyMaterial? skyMat = env?.Sky?.SkyMaterial as ProceduralSkyMaterial;
+        Material? rawSkyMat = env?.Sky?.SkyMaterial;
+        ShaderMaterial? skyShaderMat = rawSkyMat as ShaderMaterial;
+        ProceduralSkyMaterial? skyProcMat = rawSkyMat as ProceduralSkyMaterial;
 
-        ApplyTimeOfDayLighting(timeOfDay, env, skyMat);
-        ApplyQualityTier(quality, timeOfDay, env, viewport ?? (IsInsideTree() ? GetViewport() : null));
+        ApplyTimeOfDayLighting(timeOfDay, env, skyShaderMat, skyProcMat);
+        ApplyQualityTier(quality, timeOfDay, renderScaleMode, env, viewport ?? (IsInsideTree() ? GetViewport() : null));
 
         if (timeOfDayChanged)
         {
@@ -134,11 +180,13 @@ public partial class AtmosphereController : Node
     private void ApplyTimeOfDayLighting(
         TimeOfDayPreset timeOfDay,
         GodotEnvironment? env,
+        ShaderMaterial? skyShaderMat,
         ProceduralSkyMaterial? skyMat)
     {
         float puddleWetness;
         bool enableNightLights;
         float probeMultiplier;
+        float interiorFillEnergy;
 
         switch (timeOfDay)
         {
@@ -146,6 +194,9 @@ public partial class AtmosphereController : Node
                 puddleWetness = 0.92f;
                 enableNightLights = false;
                 probeMultiplier = 1.15f;
+                interiorFillEnergy = 6.5f;
+                ActiveSunGlareIntensity = 0.14f;
+                ActiveSunGlareColor = new Color(0.86f, 0.91f, 0.98f);
 
                 if (skyMat is not null)
                 {
@@ -208,6 +259,9 @@ public partial class AtmosphereController : Node
                 puddleWetness = 0.84f;
                 enableNightLights = true;
                 probeMultiplier = 1.20f;
+                interiorFillEnergy = 9.5f;
+                ActiveSunGlareIntensity = 0.0f;
+                ActiveSunGlareColor = Colors.Black;
 
                 if (skyMat is not null)
                 {
@@ -270,6 +324,9 @@ public partial class AtmosphereController : Node
                 puddleWetness = 0.62f;
                 enableNightLights = false;
                 probeMultiplier = 1.0f;
+                interiorFillEnergy = 6.2f;
+                ActiveSunGlareIntensity = 0.82f;
+                ActiveSunGlareColor = new Color(1.0f, 0.78f, 0.44f);
 
                 if (skyMat is not null)
                 {
@@ -329,6 +386,21 @@ public partial class AtmosphereController : Node
                 break;
         }
 
+        // DirectionalLight3D shines along -Z, so +Z points directly toward the sun/moon in the sky
+        if (_sunLight is not null && GodotObject.IsInstanceValid(_sunLight))
+        {
+            Vector3 towardLight = (_sunLight.IsInsideTree() ? _sunLight.GlobalBasis.Z : _sunLight.Basis.Z);
+            if (towardLight.LengthSquared() > 1e-6f)
+            {
+                ActiveSunDirection = towardLight.Normalized();
+            }
+        }
+
+        if (skyShaderMat is not null && GodotObject.IsInstanceValid(skyShaderMat))
+        {
+            ApplyPhysicalSkyUniforms(skyShaderMat, timeOfDay, ActiveSunDirection);
+        }
+
         NightLightsEnabled = enableNightLights;
         ActivePuddleWetness = puddleWetness;
 
@@ -337,6 +409,14 @@ public partial class AtmosphereController : Node
             if (GodotObject.IsInstanceValid(light))
             {
                 light.Visible = enableNightLights;
+            }
+        }
+
+        foreach (Light3D fillLight in _interiorFillLights)
+        {
+            if (GodotObject.IsInstanceValid(fillLight))
+            {
+                fillLight.LightEnergy = interiorFillEnergy;
             }
         }
 
@@ -357,9 +437,64 @@ public partial class AtmosphereController : Node
         }
     }
 
+    private static void ApplyPhysicalSkyUniforms(ShaderMaterial skyMat, TimeOfDayPreset timeOfDay, Vector3 sunDir)
+    {
+        skyMat.SetShaderParameter("sun_dir", sunDir);
+
+        switch (timeOfDay)
+        {
+            case TimeOfDayPreset.OvercastWet:
+                skyMat.SetShaderParameter("sky_tint", new Color(0.24f, 0.29f, 0.36f));
+                skyMat.SetShaderParameter("horizon_tint", new Color(0.56f, 0.61f, 0.68f));
+                skyMat.SetShaderParameter("ground_tint", new Color(0.11f, 0.13f, 0.15f));
+                skyMat.SetShaderParameter("sun_color", new Color(0.86f, 0.91f, 0.98f));
+                skyMat.SetShaderParameter("sun_energy", 0.26f);
+                skyMat.SetShaderParameter("cloud_coverage", 0.84f);
+                skyMat.SetShaderParameter("cloud_density", 1.18f);
+                skyMat.SetShaderParameter("cloud_speed", 0.018f);
+                skyMat.SetShaderParameter("cloud_lit_color", new Color(0.76f, 0.81f, 0.87f));
+                skyMat.SetShaderParameter("cloud_shadow_color", new Color(0.24f, 0.28f, 0.34f));
+                skyMat.SetShaderParameter("star_intensity", 0.0f);
+                skyMat.SetShaderParameter("moon_intensity", 0.0f);
+                break;
+
+            case TimeOfDayPreset.NightNeon:
+                skyMat.SetShaderParameter("moon_dir", sunDir);
+                skyMat.SetShaderParameter("sky_tint", new Color(0.016f, 0.030f, 0.072f));
+                skyMat.SetShaderParameter("horizon_tint", new Color(0.085f, 0.145f, 0.265f));
+                skyMat.SetShaderParameter("ground_tint", new Color(0.018f, 0.022f, 0.036f));
+                skyMat.SetShaderParameter("sun_color", new Color(0.58f, 0.76f, 1.0f));
+                skyMat.SetShaderParameter("sun_energy", 0.0f);
+                skyMat.SetShaderParameter("cloud_coverage", 0.36f);
+                skyMat.SetShaderParameter("cloud_density", 0.68f);
+                skyMat.SetShaderParameter("cloud_speed", 0.010f);
+                skyMat.SetShaderParameter("cloud_lit_color", new Color(0.22f, 0.34f, 0.54f));
+                skyMat.SetShaderParameter("cloud_shadow_color", new Color(0.04f, 0.06f, 0.11f));
+                skyMat.SetShaderParameter("star_intensity", 1.25f);
+                skyMat.SetShaderParameter("moon_intensity", 1.15f);
+                break;
+
+            default: // GoldenHour
+                skyMat.SetShaderParameter("sky_tint", new Color(0.10f, 0.24f, 0.50f));
+                skyMat.SetShaderParameter("horizon_tint", new Color(0.98f, 0.54f, 0.25f));
+                skyMat.SetShaderParameter("ground_tint", new Color(0.10f, 0.11f, 0.13f));
+                skyMat.SetShaderParameter("sun_color", new Color(1.0f, 0.84f, 0.56f));
+                skyMat.SetShaderParameter("sun_energy", 1.05f);
+                skyMat.SetShaderParameter("cloud_coverage", 0.44f);
+                skyMat.SetShaderParameter("cloud_density", 0.86f);
+                skyMat.SetShaderParameter("cloud_speed", 0.012f);
+                skyMat.SetShaderParameter("cloud_lit_color", new Color(1.0f, 0.82f, 0.60f));
+                skyMat.SetShaderParameter("cloud_shadow_color", new Color(0.28f, 0.30f, 0.40f));
+                skyMat.SetShaderParameter("star_intensity", 0.0f);
+                skyMat.SetShaderParameter("moon_intensity", 0.0f);
+                break;
+        }
+    }
+
     private void ApplyQualityTier(
         GraphicsQualityPreset quality,
         TimeOfDayPreset timeOfDay,
+        RenderScaleMode renderScaleMode,
         GodotEnvironment? env,
         Viewport? viewport)
     {
@@ -533,7 +668,43 @@ public partial class AtmosphereController : Node
         {
             viewport.Msaa3D = msaa;
             viewport.ScreenSpaceAA = ssaa;
-            viewport.Scaling3DScale = renderScale;
+            ApplyRenderScaleToViewport(viewport, renderScaleMode, renderScale);
+        }
+    }
+
+    public static void ApplyRenderScaleToViewport(
+        Viewport viewport,
+        RenderScaleMode renderScaleMode,
+        float qualityFallbackScale = 1.0f)
+    {
+        switch (renderScaleMode)
+        {
+            case RenderScaleMode.FsrQuality80:
+                viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
+                viewport.Scaling3DScale = 0.80f;
+                viewport.FsrSharpness = 0.35f;
+                break;
+
+            case RenderScaleMode.FsrPerformance67:
+                viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
+                viewport.Scaling3DScale = 0.67f;
+                viewport.FsrSharpness = 0.35f;
+                break;
+
+            default: // Native100
+                if (qualityFallbackScale < 0.99f)
+                {
+                    viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
+                    viewport.Scaling3DScale = qualityFallbackScale;
+                    viewport.FsrSharpness = 0.35f;
+                }
+                else
+                {
+                    viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
+                    viewport.Scaling3DScale = 1.0f;
+                }
+
+                break;
         }
     }
 
@@ -559,11 +730,38 @@ public partial class AtmosphereController : Node
             CollectNodesRecursive(nightContainer, _nightLights);
         }
 
+        _interiorFillLights.Clear();
+        Node? interiorContainer = mapRoot.GetNodeOrNull<Node>("FactoryInteriorLights");
+        if (interiorContainer is not null)
+        {
+            CollectNodesRecursive(interiorContainer, _interiorFillLights);
+        }
+
+        // Disable shadow casting on distant outdoor horizon ring meshes (zero shadow map cost!)
+        Node? horizonRing = mapRoot.GetNodeOrNull<Node>("BandoHorizonRing");
+        if (horizonRing is not null)
+        {
+            DisableShadowsRecursive(horizonRing);
+        }
+
         _reflectionProbes.Clear();
         CollectNodesRecursive(mapRoot, _reflectionProbes);
 
         _wetGroundMaterials.Clear();
         CollectWetGroundMaterialsRecursive(mapRoot);
+    }
+
+    private static void DisableShadowsRecursive(Node root)
+    {
+        if (root is GeometryInstance3D geom)
+        {
+            geom.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+
+        foreach (Node child in root.GetChildren())
+        {
+            DisableShadowsRecursive(child);
+        }
     }
 
     private static void CollectNodesRecursive<T>(Node root, List<T> results) where T : Node

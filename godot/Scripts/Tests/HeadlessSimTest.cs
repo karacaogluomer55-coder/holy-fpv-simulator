@@ -40,6 +40,9 @@ public partial class HeadlessSimTest : Node3D
         VerifyMainFreestyleSpinUp,
         VerifyMainPausedFreeze,
         VerifyMainSceneComplete,
+        VerifyV3GroundEffectLow,
+        VerifyV3AltitudeAndOutdoorWind,
+        VerifyV3ShelteredIndoorWind,
         Done,
     }
 
@@ -63,6 +66,10 @@ public partial class HeadlessSimTest : Node3D
     private float _maxAttitudeDeltaRad;
     private Quaternion _preFlipOrientation;
     private Vector3 _prevGateFlightPos;
+    private float _v3LowGroundEffect;
+    private float _v3HighGroundEffect;
+    private float _v3OutdoorWindSpeed;
+    private int _v3OccluderCount;
 
     public override void _Ready()
     {
@@ -122,6 +129,24 @@ public partial class HeadlessSimTest : Node3D
         if (_phase == TestPhase.VerifyMainSceneComplete)
         {
             RunVerifyMainSceneCompletePhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyV3GroundEffectLow)
+        {
+            RunVerifyV3GroundEffectLowPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyV3AltitudeAndOutdoorWind)
+        {
+            RunVerifyV3AltitudeAndOutdoorWindPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyV3ShelteredIndoorWind)
+        {
+            RunVerifyV3ShelteredIndoorWindPhase();
             return;
         }
 
@@ -865,12 +890,252 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        main.QueueFree();
+        // Check 13 (Part A): V3 World/Sky/Occluders/Horizon/FSR verification, then live physics ground effect & sheltered wind
+        if (!BeginCheck13V3WorldSkyFsrAndPhysics(main))
+        {
+            return;
+        }
+    }
+
+    private bool BeginCheck13V3WorldSkyFsrAndPhysics(MainController main)
+    {
+        // 1. Verify project-wide occlusion culling enabled
+        bool occlusionEnabled = (bool)ProjectSettings.GetSetting("rendering/occlusion_culling/use_occlusion_culling", false);
+        if (!occlusionEnabled)
+        {
+            Fail("Check 13 FAILED: rendering/occlusion_culling/use_occlusion_culling must be true in project.godot.");
+            return false;
+        }
+
+        Node3D? bandoNode = main.GetNodeOrNull<Node3D>("BandoFactory");
+        if (bandoNode is null)
+        {
+            Fail("Check 13 FAILED: BandoFactory node missing.");
+            return false;
+        }
+
+        // 2. Verify bando_horizon_ring.glb loaded cleanly outside StaticObstacles with CastShadow == Off
+        Node? horizonRing = bandoNode.GetNodeOrNull<Node>("BandoHorizonRing");
+        if (horizonRing is null)
+        {
+            Fail("Check 13 FAILED: BandoHorizonRing (bando_horizon_ring.glb) missing from BandoFactory.tscn.");
+            return false;
+        }
+
+        int horizonMeshes = 0;
+        int horizonShadowCasters = 0;
+        CountHorizonMeshes(horizonRing, ref horizonMeshes, ref horizonShadowCasters);
+        if (horizonMeshes < 1 || horizonShadowCasters > 0)
+        {
+            Fail($"Check 13 FAILED: BandoHorizonRing expected >=1 mesh with CastShadow==Off, got meshes={horizonMeshes}, shadowCasters={horizonShadowCasters}.");
+            return false;
+        }
+
+        // 3. Verify OccluderInstance3D nodes present (>= 4)
+        _v3OccluderCount = CountNodesOfType<OccluderInstance3D>(bandoNode);
+        if (_v3OccluderCount < 4)
+        {
+            Fail($"Check 13 FAILED: Expected >= 4 OccluderInstance3D nodes in BandoFactory.tscn, got {_v3OccluderCount}.");
+            return false;
+        }
+
+        // 4. Verify realistic_sky.gdshader active & sun glare intensity reacts to TimeOfDay
+        AtmosphereController? atmo = main.Atmosphere;
+        if (atmo is null || !atmo.HasPhysicalSkyShader)
+        {
+            Fail("Check 13 FAILED: BandoFactory WorldEnvironment sky is not using realistic_sky.gdshader.");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
+        if (atmo.ActiveSunGlareIntensity < 0.5f || atmo.ActiveSunDirection.LengthSquared() < 0.9f)
+        {
+            Fail($"Check 13 FAILED: GoldenHour sun glare/direction invalid (glare={atmo.ActiveSunGlareIntensity:F2}, dir={atmo.ActiveSunDirection}).");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.NightNeon);
+        if (atmo.ActiveSunGlareIntensity != 0f)
+        {
+            Fail($"Check 13 FAILED: NightNeon must have 0 sun glare intensity, got {atmo.ActiveSunGlareIntensity:F2}.");
+            return false;
+        }
+
+        main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
+
+        // 5. Verify RenderScaleMode FSR 1.0 switching (Native100 / FsrQuality80 / FsrPerformance67)
+        Viewport vp = main.GetViewport();
+        main.ApplyGraphicsPreset(GraphicsQualityPreset.High);
+
+        main.ApplyRenderScaleMode(RenderScaleMode.FsrQuality80);
+        if (vp.Scaling3DMode != Viewport.Scaling3DModeEnum.Fsr || MathF.Abs(vp.Scaling3DScale - 0.80f) > 0.01f)
+        {
+            Fail($"Check 13 FAILED: FsrQuality80 expected Fsr @ 0.80, got mode={vp.Scaling3DMode}, scale={vp.Scaling3DScale:F2}.");
+            return false;
+        }
+
+        main.ApplyRenderScaleMode(RenderScaleMode.FsrPerformance67);
+        if (vp.Scaling3DMode != Viewport.Scaling3DModeEnum.Fsr || MathF.Abs(vp.Scaling3DScale - 0.67f) > 0.01f)
+        {
+            Fail($"Check 13 FAILED: FsrPerformance67 expected Fsr @ 0.67, got mode={vp.Scaling3DMode}, scale={vp.Scaling3DScale:F2}.");
+            return false;
+        }
+
+        main.ApplyRenderScaleMode(RenderScaleMode.Native100);
+        if (MathF.Abs(vp.Scaling3DScale - 1.00f) > 0.01f)
+        {
+            Fail($"Check 13 FAILED: Native100 expected scale=1.00, got mode={vp.Scaling3DMode}, scale={vp.Scaling3DScale:F2}.");
+            return false;
+        }
+
+        // 6. Start active freestyle flight with WindPreset.Gusty to test live Ground Effect & Sheltered Wind!
+        main.ApplyWindPreset(WindPreset.Gusty);
+        if (main.Drone.WindPreset != WindPreset.Gusty)
+        {
+            Fail($"Check 13 FAILED: ApplyWindPreset(Gusty) did not propagate to DroneRig (got {main.Drone.WindPreset}).");
+            return false;
+        }
+
+        main.StartFreestyle();
+        // Skim right over flat yard asphalt (Y=0.0m; drone half-height=0.04m -> h~0.05m -> Cheeseman-Bennett ~1.11x!)
+        main.Drone.ResetToSpawn(new Transform3D(Basis.Identity, new Vector3(12f, 0.05f, 24f)));
+        main.Drone.InputBridge.SetSyntheticOverride(new StickCommand(
+            Throttle: 0.14f,
+            Roll: 0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            ArmSwitch: true,
+            RequestedFlightMode: FlightMode.Angle));
+
+        _mainTickCounter = 0;
+        _phase = TestPhase.VerifyV3GroundEffectLow;
+        return true;
+    }
+
+    private void RunVerifyV3GroundEffectLowPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        _mainTickCounter++;
+        if (_mainTickCounter < 12)
+        {
+            return;
+        }
+
+        _v3LowGroundEffect = _main.Drone.CurrentTelemetry.GroundEffectFactor;
+        if (_v3LowGroundEffect <= 1.05f)
+        {
+            Fail($"Check 13 FAILED: Expected GroundEffectFactor > 1.05 near launchpad floor, got {_v3LowGroundEffect:F3} (alt={_main.Drone.CachedAltitudeAboveSurface:F3}m).");
+            return;
+        }
+
+        // Move drone to open outdoor altitude (Y = 18m) to verify GroundEffect == 1.0 and strong Gusty wind
+        _main.Drone.ResetToSpawn(new Transform3D(Basis.Identity, new Vector3(0f, 18.0f, 20f)));
+        _mainTickCounter = 0;
+        _phase = TestPhase.VerifyV3AltitudeAndOutdoorWind;
+    }
+
+    private void RunVerifyV3AltitudeAndOutdoorWindPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        _mainTickCounter++;
+        if (_mainTickCounter < 20)
+        {
+            return;
+        }
+
+        FlightState tel = _main.Drone.CurrentTelemetry;
+        _v3HighGroundEffect = tel.GroundEffectFactor;
+        if (MathF.Abs(_v3HighGroundEffect - 1.0f) > 0.01f)
+        {
+            Fail($"Check 13 FAILED: Expected GroundEffectFactor ~= 1.0 at Y=18m altitude, got {_v3HighGroundEffect:F3} (alt={_main.Drone.CachedAltitudeAboveSurface:F3}m).");
+            return;
+        }
+
+        _v3OutdoorWindSpeed = tel.AmbientWindWorld.Length();
+        if (_v3OutdoorWindSpeed < 2.0f)
+        {
+            Fail($"Check 13 FAILED: Expected strong Gusty outdoor wind (>= 2.0 m/s), got {_v3OutdoorWindSpeed:F2} m/s (shelter={_main.Drone.CachedShelterFactor:F2}).");
+            return;
+        }
+
+        // Move drone inside the Mega-Factory under the solid Bay 2 roof deck (-2, 8.0, -33; roof at Y~21.1m -> 13.1m < 18m ray)
+        _main.Drone.ResetToSpawn(new Transform3D(Basis.Identity, new Vector3(-2f, 8.0f, -33f)));
+        _mainTickCounter = 0;
+        _phase = TestPhase.VerifyV3ShelteredIndoorWind;
+    }
+
+    private void RunVerifyV3ShelteredIndoorWindPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        _mainTickCounter++;
+        if (_mainTickCounter < 24)
+        {
+            return;
+        }
+
+        FlightState tel = _main.Drone.CurrentTelemetry;
+        float indoorWindSpeed = tel.AmbientWindWorld.Length();
+        float shelterFactor = _main.Drone.CachedShelterFactor;
+
+        if (shelterFactor < 0.5f || indoorWindSpeed >= _v3OutdoorWindSpeed * 0.55f)
+        {
+            Fail($"Check 13 FAILED: Expected Mega-Factory roof to shelter Gusty wind (shelter={shelterFactor:F2}, indoor={indoorWindSpeed:F2} m/s vs outdoor={_v3OutdoorWindSpeed:F2} m/s).");
+            return;
+        }
+
+        // Restore defaults cleanly
+        _main.Drone.InputBridge.SetSyntheticOverride(null);
+        _main.ApplyWindPreset(WindPreset.LightBreeze);
+        _main.ReturnToMainMenu();
+
+        GD.Print($"[PASS] Check 13: V3 GroundEffect (floor={_v3LowGroundEffect:F3}x vs alt={_v3HighGroundEffect:F3}x), Gusty Wind Shelter (outdoor={_v3OutdoorWindSpeed:F2} m/s vs Mega-Factory indoor={indoorWindSpeed:F2} m/s, shelter={shelterFactor:F2}), BandoHorizonRing (shadowless), {_v3OccluderCount} OccluderInstance3Ds, realistic_sky.gdshader, and FSR 1.0 (100%/80%/67%) verified.");
+
+        _main.QueueFree();
         _main = null;
         GetTree().Paused = false;
         _phase = TestPhase.Done;
         GD.Print("ALL HEADLESS SIM TESTS PASSED");
         GetTree().Quit(0);
+    }
+
+    private static void CountHorizonMeshes(Node root, ref int meshCount, ref int shadowCasters)
+    {
+        if (root is MeshInstance3D mi && mi.Mesh is not null)
+        {
+            meshCount++;
+            if (mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off)
+            {
+                shadowCasters++;
+            }
+        }
+
+        foreach (Node child in root.GetChildren())
+        {
+            CountHorizonMeshes(child, ref meshCount, ref shadowCasters);
+        }
+    }
+
+    private static int CountNodesOfType<T>(Node root) where T : Node
+    {
+        int count = root is T ? 1 : 0;
+        foreach (Node child in root.GetChildren())
+        {
+            count += CountNodesOfType<T>(child);
+        }
+
+        return count;
     }
 
     private bool RunCheck10AtmosphereAndVtxOcclusion(MainController main)

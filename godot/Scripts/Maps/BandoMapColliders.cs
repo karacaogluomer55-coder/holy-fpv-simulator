@@ -48,9 +48,13 @@ public partial class BandoMapColliders : Node3D
 
     private bool _texturesLoaded;
 
+    private const float SmallPropVisibilityRangeEndM = 145f;
+
     public int GeneratedColliderCount { get; private set; }
 
     public int UpgradedPbrSurfaceCount { get; private set; }
+
+    public int LodConfiguredMeshCount { get; private set; }
 
     public override void _Ready()
     {
@@ -65,19 +69,24 @@ public partial class BandoMapColliders : Node3D
         }
 
         LoadPbrTextures();
-        GeneratedColliderCount = ProcessRecursive(this, skipPbr: false);
+        GeneratedColliderCount = ProcessRecursive(this, skipPbr: false, isSmallProp: false, disableShadows: false);
     }
 
-    private int ProcessRecursive(Node root, bool skipPbr)
+    private int ProcessRecursive(Node root, bool skipPbr, bool isSmallProp, bool disableShadows)
     {
         int created = 0;
 
         foreach (Node child in root.GetChildren())
         {
             string childName = child.Name.ToString();
+            string scenePath = child.SceneFilePath ?? string.Empty;
+
             bool childSkipPbr = skipPbr
                 || string.Equals(childName, "Launchpad", StringComparison.OrdinalIgnoreCase)
                 || childName.Contains("Gate", StringComparison.OrdinalIgnoreCase);
+
+            bool childIsSmallProp = isSmallProp || IsSmallYardProp(childName, scenePath);
+            bool childDisableShadows = disableShadows || IsShadowlessDecorativeProp(childName, scenePath);
 
             if (child is MeshInstance3D meshInstance && meshInstance.Mesh is not null)
             {
@@ -92,13 +101,47 @@ public partial class BandoMapColliders : Node3D
                 {
                     UpgradedPbrSurfaceCount += ApplyPbrMaterialsToMesh(meshInstance);
                 }
+
+                if (childIsSmallProp)
+                {
+                    meshInstance.VisibilityRangeEnd = SmallPropVisibilityRangeEndM;
+                    meshInstance.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
+                    LodConfiguredMeshCount++;
+                }
+
+                if (childDisableShadows)
+                {
+                    meshInstance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                }
             }
 
-            created += ProcessRecursive(child, childSkipPbr);
+            created += ProcessRecursive(child, childSkipPbr, childIsSmallProp, childDisableShadows);
         }
 
         return created;
     }
+
+    private static bool IsSmallYardProp(string nodeName, string scenePath) =>
+        scenePath.Contains("prop_jersey_barrier", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_tire_stack", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_rust_barrel", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_hvac_unit", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_chainlink_fence", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Barrier_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("TireStack_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Barrel_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Hvac", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Fence_", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsShadowlessDecorativeProp(string nodeName, string scenePath) =>
+        scenePath.Contains("prop_chainlink_fence", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_rust_barrel", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_tire_stack", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("bando_horizon_ring", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Fence_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Barrel_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("TireStack_", StringComparison.OrdinalIgnoreCase)
+        || nodeName.Contains("HorizonRing", StringComparison.OrdinalIgnoreCase);
 
     private int ApplyPbrMaterialsToMesh(MeshInstance3D meshInstance)
     {
@@ -175,6 +218,18 @@ public partial class BandoMapColliders : Node3D
                 albedoTint: new Color(0.98f, 0.80f, 0.70f),
                 metallic: 0.52f, roughness: 0.74f, normalScale: 1.20f,
                 uvScale: new Vector3(0.45f, 0.45f, 0.45f), worldTriplanar: false),
+
+            "RustSteel" => BuildTriplanarPbr(
+                source, _rustAlbedo, _rustNormal, _rustRoughness,
+                albedoTint: new Color(0.96f, 0.78f, 0.68f),
+                metallic: 0.50f, roughness: 0.74f, normalScale: 1.18f,
+                uvScale: new Vector3(0.36f, 0.36f, 0.36f), worldTriplanar: true),
+
+            "PipeIndustrial" => BuildTriplanarPbr(
+                source, _rustAlbedo, _rustNormal, _rustRoughness,
+                albedoTint: new Color(0.64f, 0.70f, 0.74f),
+                metallic: 0.62f, roughness: 0.54f, normalScale: 0.90f,
+                uvScale: new Vector3(0.48f, 0.48f, 0.48f), worldTriplanar: false),
 
             "ContainerRust" => BuildTriplanarPbr(
                 source, _rustAlbedo, _rustNormal, _rustRoughness,
@@ -272,6 +327,8 @@ public partial class BandoMapColliders : Node3D
         || matName.Contains("MStripe", StringComparison.OrdinalIgnoreCase)
         || matName.Contains("PaintWhite", StringComparison.OrdinalIgnoreCase)
         || matName.Contains("Hazard", StringComparison.OrdinalIgnoreCase)
+        || matName.Contains("CraneYellow", StringComparison.OrdinalIgnoreCase)
+        || matName.Contains("HighBayLamp", StringComparison.OrdinalIgnoreCase)
         || matName.Contains("TreeFoliage", StringComparison.OrdinalIgnoreCase)
         || matName.Contains("RubberTire", StringComparison.OrdinalIgnoreCase)
         || matName.Contains("StadiumLamp", StringComparison.OrdinalIgnoreCase)
