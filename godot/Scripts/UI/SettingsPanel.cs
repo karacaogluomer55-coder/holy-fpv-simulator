@@ -265,13 +265,13 @@ public partial class SettingsPanel : Control
         _built = true;
         Name = "SettingsPanel";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
         var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(center);
         AddChild(center);
 
         var wrapper = new VBoxContainer
@@ -286,11 +286,11 @@ public partial class SettingsPanel : Control
         var card = new PanelContainer();
         card.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 20));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 16));
         wrapper.AddChild(card);
 
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 12);
+        col.AddThemeConstantOverride("separation", 8);
         card.AddChild(col);
 
         var headerRow = new HBoxContainer();

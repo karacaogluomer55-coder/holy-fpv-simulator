@@ -15,7 +15,7 @@ public partial class ArtificialHorizonControl : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
     }
 
     public void UpdateAttitude(Basis droneBasis, bool showHorizonLines)

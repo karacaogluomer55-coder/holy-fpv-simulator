@@ -313,11 +313,12 @@ public partial class BetaflightOsd : Control
         _built = true;
         Name = "BetaflightOsd";
         MouseFilter = MouseFilterEnum.Ignore;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         // Artificial Horizon spans full screen underneath text
         _horizon = new ArtificialHorizonControl { Name = "ArtificialHorizon" };
+        BmwMotorsportStyle.SetFullRect(_horizon);
         AddChild(_horizon);
 
         // Safe margin container for edge HUD telemetry
@@ -325,7 +326,7 @@ public partial class BetaflightOsd : Control
         {
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        margin.SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(margin);
         margin.AddThemeConstantOverride("margin_left", 22);
         margin.AddThemeConstantOverride("margin_right", 22);
         margin.AddThemeConstantOverride("margin_top", 18);
@@ -341,9 +342,20 @@ public partial class BetaflightOsd : Control
         margin.AddChild(overlayRoot);
 
         // TOP-LEFT
-        _topLeftBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _topLeftBox = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0f,
+            AnchorTop = 0f,
+            AnchorRight = 0.40f,
+            AnchorBottom = 0f,
+            OffsetLeft = 0f,
+            OffsetTop = 0f,
+            OffsetRight = 0f,
+            OffsetBottom = 0f,
+            GrowVertical = GrowDirection.End,
+        };
         _topLeftBox.AddThemeConstantOverride("separation", 3);
-        _topLeftBox.SetAnchorsPreset(LayoutPreset.TopLeft);
         overlayRoot.AddChild(_topLeftBox);
 
         _modeAndPresetLabel = BmwMotorsportStyle.CreateOsdLabel(15, HorizontalAlignment.Left);
@@ -359,10 +371,17 @@ public partial class BetaflightOsd : Control
             MouseFilter = MouseFilterEnum.Ignore,
             Visible = false,
             Alignment = BoxContainer.AlignmentMode.Begin,
+            AnchorLeft = 0.25f,
+            AnchorTop = 0f,
+            AnchorRight = 0.75f,
+            AnchorBottom = 0f,
+            OffsetLeft = 0f,
+            OffsetTop = 0f,
+            OffsetRight = 0f,
+            OffsetBottom = 0f,
+            GrowVertical = GrowDirection.End,
         };
         _raceHudBox.AddThemeConstantOverride("separation", 2);
-        _raceHudBox.SetAnchorsPreset(LayoutPreset.CenterTop);
-        _raceHudBox.GrowHorizontal = GrowDirection.Both;
         overlayRoot.AddChild(_raceHudBox);
 
         _raceGateLapLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Center, BmwMotorsportStyle.BodyText);
@@ -378,10 +397,20 @@ public partial class BetaflightOsd : Control
         _raceHudBox.AddChild(_unrankedBadge);
 
         // TOP-RIGHT
-        _topRightBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _topRightBox = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0.60f,
+            AnchorTop = 0f,
+            AnchorRight = 1f,
+            AnchorBottom = 0f,
+            OffsetLeft = 0f,
+            OffsetTop = 0f,
+            OffsetRight = 0f,
+            OffsetBottom = 0f,
+            GrowVertical = GrowDirection.End,
+        };
         _topRightBox.AddThemeConstantOverride("separation", 3);
-        _topRightBox.SetAnchorsPreset(LayoutPreset.TopRight);
-        _topRightBox.GrowHorizontal = GrowDirection.Begin;
         overlayRoot.AddChild(_topRightBox);
 
         _controllerLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Right, BmwMotorsportStyle.BodyText);
@@ -392,10 +421,20 @@ public partial class BetaflightOsd : Control
         _topRightBox.AddChild(_altitudeLabel);
 
         // BOTTOM-LEFT
-        _bottomLeftBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _bottomLeftBox = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0f,
+            AnchorTop = 1f,
+            AnchorRight = 0.38f,
+            AnchorBottom = 1f,
+            OffsetLeft = 0f,
+            OffsetTop = 0f,
+            OffsetRight = 0f,
+            OffsetBottom = 0f,
+            GrowVertical = GrowDirection.Begin,
+        };
         _bottomLeftBox.AddThemeConstantOverride("separation", 3);
-        _bottomLeftBox.SetAnchorsPreset(LayoutPreset.BottomLeft);
-        _bottomLeftBox.GrowVertical = GrowDirection.Begin;
         overlayRoot.AddChild(_bottomLeftBox);
 
         _voltageLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Left, BmwMotorsportStyle.InkWhite);
@@ -411,17 +450,26 @@ public partial class BetaflightOsd : Control
             BoxGap = 14f,
             ShowLabels = true,
         };
-        _stickOverlay.SetAnchorsPreset(LayoutPreset.CenterBottom);
+        _stickOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom, LayoutPresetMode.Minsize);
         _stickOverlay.GrowHorizontal = GrowDirection.Both;
         _stickOverlay.GrowVertical = GrowDirection.Begin;
         overlayRoot.AddChild(_stickOverlay);
 
         // BOTTOM-RIGHT
-        _bottomRightBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _bottomRightBox = new VBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0.58f,
+            AnchorTop = 1f,
+            AnchorRight = 1f,
+            AnchorBottom = 1f,
+            OffsetLeft = 0f,
+            OffsetTop = 0f,
+            OffsetRight = 0f,
+            OffsetBottom = 0f,
+            GrowVertical = GrowDirection.Begin,
+        };
         _bottomRightBox.AddThemeConstantOverride("separation", 4);
-        _bottomRightBox.SetAnchorsPreset(LayoutPreset.BottomRight);
-        _bottomRightBox.GrowHorizontal = GrowDirection.Begin;
-        _bottomRightBox.GrowVertical = GrowDirection.Begin;
         overlayRoot.AddChild(_bottomRightBox);
 
         _flightTimerLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Right, BmwMotorsportStyle.InkWhite);
@@ -431,25 +479,36 @@ public partial class BetaflightOsd : Control
 
         // CENTER COUNTDOWN, WARNING & TOAST
         _countdownLabel = BmwMotorsportStyle.CreateOsdLabel(64, HorizontalAlignment.Center, BmwMotorsportStyle.SemanticWarning);
-        _countdownLabel.SetAnchorsPreset(LayoutPreset.Center);
-        _countdownLabel.GrowHorizontal = GrowDirection.Both;
-        _countdownLabel.GrowVertical = GrowDirection.Both;
+        _countdownLabel.AnchorLeft = 0f;
+        _countdownLabel.AnchorRight = 1f;
+        _countdownLabel.AnchorTop = 0.5f;
+        _countdownLabel.AnchorBottom = 0.5f;
+        _countdownLabel.OffsetLeft = 0f;
+        _countdownLabel.OffsetRight = 0f;
         _countdownLabel.OffsetTop = -125f;
         _countdownLabel.OffsetBottom = -55f;
         _countdownLabel.Visible = false;
         overlayRoot.AddChild(_countdownLabel);
 
         _alertLabel = BmwMotorsportStyle.CreateOsdLabel(19, HorizontalAlignment.Center, BmwMotorsportStyle.SemanticWarning);
-        _alertLabel.SetAnchorsPreset(LayoutPreset.Center);
-        _alertLabel.GrowHorizontal = GrowDirection.Both;
+        _alertLabel.AnchorLeft = 0f;
+        _alertLabel.AnchorRight = 1f;
+        _alertLabel.AnchorTop = 0.5f;
+        _alertLabel.AnchorBottom = 0.5f;
+        _alertLabel.OffsetLeft = 0f;
+        _alertLabel.OffsetRight = 0f;
         _alertLabel.OffsetTop = 54f;
         _alertLabel.OffsetBottom = 84f;
         _alertLabel.Visible = false;
         overlayRoot.AddChild(_alertLabel);
 
         _toastLabel = BmwMotorsportStyle.CreateOsdLabel(15, HorizontalAlignment.Center, BmwMotorsportStyle.InkWhite);
-        _toastLabel.SetAnchorsPreset(LayoutPreset.Center);
-        _toastLabel.GrowHorizontal = GrowDirection.Both;
+        _toastLabel.AnchorLeft = 0f;
+        _toastLabel.AnchorRight = 1f;
+        _toastLabel.AnchorTop = 0.5f;
+        _toastLabel.AnchorBottom = 0.5f;
+        _toastLabel.OffsetLeft = 0f;
+        _toastLabel.OffsetRight = 0f;
         _toastLabel.OffsetTop = 90f;
         _toastLabel.OffsetBottom = 116f;
         _toastLabel.Visible = false;

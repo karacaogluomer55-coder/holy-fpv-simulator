@@ -429,15 +429,15 @@ public partial class TuningPanel : Control
         _built = true;
         Name = "TuningPanel";
         ProcessMode = ProcessModeEnum.Always;
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
         var outerMargin = new MarginContainer();
-        outerMargin.SetAnchorsPreset(LayoutPreset.FullRect);
-        outerMargin.AddThemeConstantOverride("margin_left", 42);
-        outerMargin.AddThemeConstantOverride("margin_right", 42);
+        BmwMotorsportStyle.SetFullRect(outerMargin);
+        outerMargin.AddThemeConstantOverride("margin_left", 48);
+        outerMargin.AddThemeConstantOverride("margin_right", 48);
         outerMargin.AddThemeConstantOverride("margin_top", 28);
         outerMargin.AddThemeConstantOverride("margin_bottom", 28);
         AddChild(outerMargin);
