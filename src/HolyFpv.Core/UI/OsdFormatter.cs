@@ -28,6 +28,8 @@ public static class OsdFormatter
 {
     public const float LowBatteryWarningCellVolts = 3.60f;
     public const float LowBatteryCriticalCellVolts = 3.45f;
+    public const float LowRssiWarningPercent = 60f;
+    public const float LowRssiCriticalPercent = 35f;
 
     public static OsdVerbosity CycleVerbosity(OsdVerbosity current) => current switch
     {
@@ -217,7 +219,37 @@ public static class OsdFormatter
         return string.Empty;
     }
 
-    public static OsdAlert? GetPrimaryAlert(FlightState? state, bool infiniteBattery, bool damageEnabled)
+    public static string FormatRssi(float rssiPercent, string channelLabel)
+    {
+        float safeRssi = float.IsFinite(rssiPercent) ? Math.Clamp(rssiPercent, 0f, 100f) : 0f;
+        int pct = (int)MathF.Round(safeRssi);
+        string trimmedLabel = string.IsNullOrWhiteSpace(channelLabel) ? string.Empty : channelLabel.Trim();
+        return string.IsNullOrEmpty(trimmedLabel)
+            ? string.Create(CultureInfo.InvariantCulture, $"RSSI {pct}%")
+            : string.Create(CultureInfo.InvariantCulture, $"RSSI {pct}%  {trimmedLabel}");
+    }
+
+    public static OsdAlertLevel EvaluateRssiSeverity(float rssiPercent)
+    {
+        float safeRssi = float.IsFinite(rssiPercent) ? Math.Clamp(rssiPercent, 0f, 100f) : 0f;
+        if (safeRssi < LowRssiCriticalPercent)
+        {
+            return OsdAlertLevel.Critical;
+        }
+
+        if (safeRssi < LowRssiWarningPercent)
+        {
+            return OsdAlertLevel.Warning;
+        }
+
+        return OsdAlertLevel.Normal;
+    }
+
+    public static OsdAlert? GetPrimaryAlert(
+        FlightState? state,
+        bool infiniteBattery,
+        bool damageEnabled,
+        bool isRssiCritical = false)
     {
         if (state is null)
         {
@@ -268,9 +300,19 @@ public static class OsdFormatter
         }
 
         OsdAlertLevel batteryAlert = GetBatteryAlertLevel(state.CellVoltage, infiniteBattery);
-        if (batteryAlert != OsdAlertLevel.Normal)
+        if (batteryAlert == OsdAlertLevel.Critical)
         {
-            return new OsdAlert("LOW BATTERY", batteryAlert);
+            return new OsdAlert("LOW BATTERY", OsdAlertLevel.Critical);
+        }
+
+        if (isRssiCritical)
+        {
+            return new OsdAlert("LOW RSSI", OsdAlertLevel.Critical);
+        }
+
+        if (batteryAlert == OsdAlertLevel.Warning)
+        {
+            return new OsdAlert("LOW BATTERY", OsdAlertLevel.Warning);
         }
 
         return null;

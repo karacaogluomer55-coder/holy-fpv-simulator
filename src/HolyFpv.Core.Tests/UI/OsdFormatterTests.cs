@@ -176,4 +176,66 @@ public sealed class OsdFormatterTests
         Assert.Equal(OsdVerbosity.Off, OsdFormatter.CycleVerbosity(OsdVerbosity.Minimal));
         Assert.Equal(OsdVerbosity.Full, OsdFormatter.CycleVerbosity(OsdVerbosity.Off));
     }
+
+    [Theory]
+    [InlineData(94.2f, "R1 600mW", "RSSI 94%  R1 600mW")]
+    [InlineData(100f, "R8 25mW", "RSSI 100%  R8 25mW")]
+    [InlineData(125f, "R1 600mW", "RSSI 100%  R1 600mW")]
+    [InlineData(-12f, "R1 600mW", "RSSI 0%  R1 600mW")]
+    [InlineData(float.NaN, "R1 600mW", "RSSI 0%  R1 600mW")]
+    [InlineData(82.6f, "", "RSSI 83%")]
+    public void FormatRssi_FormatsClampedPercentAndChannelLabel(float rssiPercent, string channelLabel, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatRssi(rssiPercent, channelLabel));
+    }
+
+    [Theory]
+    [InlineData(100f, OsdAlertLevel.Normal)]
+    [InlineData(60f, OsdAlertLevel.Normal)]
+    [InlineData(59.9f, OsdAlertLevel.Warning)]
+    [InlineData(35f, OsdAlertLevel.Warning)]
+    [InlineData(34.9f, OsdAlertLevel.Critical)]
+    [InlineData(0f, OsdAlertLevel.Critical)]
+    [InlineData(float.NaN, OsdAlertLevel.Critical)]
+    public void EvaluateRssiSeverity_MatchesSignalThresholds(float rssiPercent, OsdAlertLevel expected)
+    {
+        Assert.Equal(expected, OsdFormatter.EvaluateRssiSeverity(rssiPercent));
+    }
+
+    [Fact]
+    public void GetPrimaryAlert_ReportsLowRssiWhenCriticalAndPreservesExistingPriority()
+    {
+        var armedHealthy = new FlightState
+        {
+            IsArmed = true,
+            CellVoltage = 4.05f,
+        };
+
+        OsdAlert? rssiAlert = OsdFormatter.GetPrimaryAlert(
+            armedHealthy,
+            infiniteBattery: false,
+            damageEnabled: true,
+            isRssiCritical: true);
+        Assert.NotNull(rssiAlert);
+        Assert.Equal("LOW RSSI", rssiAlert!.Value.Message);
+        Assert.Equal(OsdAlertLevel.Critical, rssiAlert.Value.Level);
+
+        // Critical LOW RSSI outranks Warning LOW BATTERY.
+        var warningBattery = new FlightState
+        {
+            IsArmed = true,
+            CellVoltage = 3.55f,
+        };
+        OsdAlert? outranksWarn = OsdFormatter.GetPrimaryAlert(
+            warningBattery,
+            infiniteBattery: false,
+            damageEnabled: false,
+            isRssiCritical: true);
+        Assert.NotNull(outranksWarn);
+        Assert.Equal("LOW RSSI", outranksWarn!.Value.Message);
+        Assert.Equal(OsdAlertLevel.Critical, outranksWarn.Value.Level);
+
+        // Existing 3-argument call site stays source-compatible and returns null when healthy.
+        Assert.Null(OsdFormatter.GetPrimaryAlert(armedHealthy, infiniteBattery: false, damageEnabled: true));
+    }
 }
