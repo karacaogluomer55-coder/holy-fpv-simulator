@@ -114,4 +114,29 @@ public sealed class GhostTrackTests : IDisposable
             Assert.Equal(recorded.Samples[i].Orientation.W, loaded.Samples[i].Orientation.W, precision: 4);
         }
     }
+
+    [Fact]
+    public void TypeCorruptedGhostJson_FromJsonAndLoadGhost_ReturnNullWithoutThrowing()
+    {
+        string[] malformedPayloads =
+        [
+            """{"CourseId":"bando_factory_loop","DronePresetId":"freestyle_5in_6s","Format":"ThreeLapRace","TotalTimeSec":1.0,"SampleIntervalSec":0.0333,"Samples":[{"TimeSec":0.0,"Position":{"x":"bad","y":1,"z":2},"Orientation":{"x":0,"y":0,"z":0,"w":1}}]}""",
+            """{"CourseId":"bando_factory_loop","DronePresetId":"freestyle_5in_6s","Format":"ThreeLapRace","TotalTimeSec":1.0,"SampleIntervalSec":0.0333,"Samples":[{"TimeSec":0.0,"Position":{"x":null,"y":1,"z":2},"Orientation":{"x":0,"y":0,"z":0,"w":1}}]}""",
+            """{"CourseId":"bando_factory_loop","DronePresetId":"freestyle_5in_6s","Format":"ThreeLapRace","TotalTimeSec":1.0,"SampleIntervalSec":0.0333,"Samples":[{"TimeSec":0.0,"Position":{"x":0,"y":1,"z":2},"Orientation":{"x":0,"y":true,"z":0,"w":1}}]}""",
+            """{"CourseId":"bando_factory_loop","DronePresetId":"freestyle_5in_6s","Format":"ThreeLapRace","TotalTimeSec":1.0,"SampleIntervalSec":0.0333,"Samples":[{"TimeSec":0.0,"Position":{"x":0,"y":1,"z":2},"Orientation":{"x":0,"y":0,"z":0,"w":[]}}]}""",
+            """{"CourseId":"bando_factory_loop","DronePresetId":"freestyle_5in_6s","Format":"ThreeLapRace","TotalTimeSec":1.0,"SampleIntervalSec":0.0333,"Samples":[{"TimeSec":0.0,"Position":{"x":1e39,"y":1,"z":2},"Orientation":{"x":0,"y":0,"z":0,"w":1}}]}""",
+        ];
+
+        var store = new RaceRecordStore(_tempDir);
+        Directory.CreateDirectory(_tempDir);
+        string ghostPath = Path.Combine(_tempDir, "ghost_bando_factory_loop_freestyle_5in_6s_threelaprace.json");
+
+        foreach (string payload in malformedPayloads)
+        {
+            Assert.Null(GhostTrack.FromJson(payload));
+
+            File.WriteAllText(ghostPath, payload);
+            Assert.Null(store.LoadGhost("bando_factory_loop", "freestyle_5in_6s", RaceFormat.ThreeLapRace));
+        }
+    }
 }

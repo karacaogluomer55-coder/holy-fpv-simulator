@@ -482,4 +482,34 @@ public sealed class RaceSessionTests : IDisposable
         Assert.NotNull(lap2.SplitDeltaSec);
         Assert.True(lap2.SplitDeltaSec!.Value > 0.5f);
     }
+
+    [Fact]
+    public void CountdownExpiresMidFrame_GhostSampleZeroUsesInterpolatedStepStartPos()
+    {
+        var course = CreateMiniLoopCourse();
+        var session = new RaceSession();
+        session.Start(course, RaceFormat.ThreeLapRace, "freestyle_5in_6s", isStockRanked: true, countdownSec: 0.05f);
+
+        // Single step of 0.10s crosses countdown expiration halfway (startFrac = 0.5, overflowDt = 0.05s).
+        var prevPos = new Vector3(0f, 3f, 20f);
+        var currPos = new Vector3(0f, 3f, 10f);
+        Vector3 expectedStepStartPos = Vector3.Lerp(prevPos, currPos, 0.5f); // (0, 3, 15)
+
+        session.Update(prevPos, currPos, Quaternion.Identity, dt: 0.10f);
+
+        Assert.Equal(RaceState.Running, session.State);
+        Assert.NotNull(session.ActiveRecording);
+        Assert.True(session.ActiveRecording!.Samples.Count >= 2);
+
+        // Sample 0 at t=0 must be at the interpolated countdown-end position (0, 3, 15), NOT currPos (0, 3, 10).
+        GhostSample sample0 = session.ActiveRecording.Samples[0];
+        Assert.Equal(0f, sample0.TimeSec, precision: 5);
+        Assert.Equal(expectedStepStartPos.X, sample0.Position.X, precision: 4);
+        Assert.Equal(expectedStepStartPos.Y, sample0.Position.Y, precision: 4);
+        Assert.Equal(expectedStepStartPos.Z, sample0.Position.Z, precision: 4);
+
+        // Next sample must advance monotonically forward (toward currPos.Z = 10), never jump backwards.
+        GhostSample sample1 = session.ActiveRecording.Samples[1];
+        Assert.True(sample1.Position.Z < sample0.Position.Z);
+    }
 }

@@ -161,15 +161,15 @@ internal sealed class Vector3JsonConverter : JsonConverter<Vector3>
 
             if (string.Equals(propName, "x", StringComparison.OrdinalIgnoreCase))
             {
-                x = reader.GetSingle();
+                x = ReadFiniteSingle(ref reader, "Vector3.x");
             }
             else if (string.Equals(propName, "y", StringComparison.OrdinalIgnoreCase))
             {
-                y = reader.GetSingle();
+                y = ReadFiniteSingle(ref reader, "Vector3.y");
             }
             else if (string.Equals(propName, "z", StringComparison.OrdinalIgnoreCase))
             {
-                z = reader.GetSingle();
+                z = ReadFiniteSingle(ref reader, "Vector3.z");
             }
             else
             {
@@ -187,6 +187,18 @@ internal sealed class Vector3JsonConverter : JsonConverter<Vector3>
         writer.WriteNumber("y", value.Y);
         writer.WriteNumber("z", value.Z);
         writer.WriteEndObject();
+    }
+
+    internal static float ReadFiniteSingle(ref Utf8JsonReader reader, string context)
+    {
+        if (reader.TokenType != JsonTokenType.Number
+            || !reader.TryGetSingle(out float value)
+            || !float.IsFinite(value))
+        {
+            throw new JsonException($"Expected finite numeric value for {context}.");
+        }
+
+        return value;
     }
 }
 
@@ -224,19 +236,19 @@ internal sealed class QuaternionJsonConverter : JsonConverter<Quaternion>
 
             if (string.Equals(propName, "x", StringComparison.OrdinalIgnoreCase))
             {
-                x = reader.GetSingle();
+                x = Vector3JsonConverter.ReadFiniteSingle(ref reader, "Quaternion.x");
             }
             else if (string.Equals(propName, "y", StringComparison.OrdinalIgnoreCase))
             {
-                y = reader.GetSingle();
+                y = Vector3JsonConverter.ReadFiniteSingle(ref reader, "Quaternion.y");
             }
             else if (string.Equals(propName, "z", StringComparison.OrdinalIgnoreCase))
             {
-                z = reader.GetSingle();
+                z = Vector3JsonConverter.ReadFiniteSingle(ref reader, "Quaternion.z");
             }
             else if (string.Equals(propName, "w", StringComparison.OrdinalIgnoreCase))
             {
-                w = reader.GetSingle();
+                w = Vector3JsonConverter.ReadFiniteSingle(ref reader, "Quaternion.w");
             }
             else
             {

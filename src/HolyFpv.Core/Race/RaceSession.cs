@@ -154,15 +154,16 @@ public sealed class RaceSession
             float overflowDt = -CountdownRemainingSec;
             CountdownRemainingSec = 0f;
             State = RaceState.Running;
-            BeginRunningRecordings(currPos, normalizedOrientation);
 
             if (overflowDt <= 1e-6f)
             {
+                BeginRunningRecordings(currPos, normalizedOrientation);
                 return default;
             }
 
             float startFrac = Math.Clamp((dt - overflowDt) / dt, 0f, 1f);
             stepStartPos = Vector3.Lerp(prevPos, currPos, startFrac);
+            BeginRunningRecordings(stepStartPos, normalizedOrientation);
             activeDt = overflowDt;
         }
 
