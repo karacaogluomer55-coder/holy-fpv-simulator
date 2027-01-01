@@ -231,81 +231,81 @@ ambient_mode = 1
 transform = Transform3D(0.707107, 0.5, -0.5, 0, 0.707107, 0.707107, 0.707107, -0.5, 0.5, -34, 17.4, 44)
 visible = false
 light_color = Color(1, 0.82, 0.56, 1)
-light_energy = 16.0
-light_volumetric_fog_energy = 1.6
-spot_range = 75.0
-spot_attenuation = 1.15
-spot_angle = 54.0
-spot_angle_attenuation = 0.7
+light_energy = 28.0
+light_volumetric_fog_energy = 1.8
+spot_range = 88.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
 
 [node name="FloodLight_NW" type="SpotLight3D" parent="NightLights"]
 transform = Transform3D(-0.707107, 0.5, -0.5, 0, 0.707107, 0.707107, 0.707107, 0.5, -0.5, -42, 17.4, -24)
 visible = false
-light_color = Color(0.55, 0.82, 1, 1)
-light_energy = 16.0
-light_volumetric_fog_energy = 1.6
-spot_range = 75.0
-spot_attenuation = 1.15
-spot_angle = 54.0
-spot_angle_attenuation = 0.7
+light_color = Color(0.55, 0.84, 1, 1)
+light_energy = 28.0
+light_volumetric_fog_energy = 1.8
+spot_range = 88.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
 
 [node name="FloodLight_SE" type="SpotLight3D" parent="NightLights"]
 transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.707107, 0.707107, -0.707107, -0.5, 0.5, 56, 17.4, 44)
 visible = false
 light_color = Color(1, 0.84, 0.58, 1)
-light_energy = 16.0
-light_volumetric_fog_energy = 1.6
-spot_range = 75.0
-spot_attenuation = 1.15
-spot_angle = 54.0
-spot_angle_attenuation = 0.7
+light_energy = 28.0
+light_volumetric_fog_energy = 1.8
+spot_range = 88.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
 
 [node name="FloodLight_Infield" type="SpotLight3D" parent="NightLights"]
 transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.707107, 0.707107, -0.707107, -0.5, 0.5, 18, 17.4, 28)
 visible = false
-light_color = Color(0.45, 0.86, 1, 1)
-light_energy = 15.0
-light_volumetric_fog_energy = 1.5
-spot_range = 68.0
-spot_attenuation = 1.15
-spot_angle = 56.0
-spot_angle_attenuation = 0.7
+light_color = Color(0.45, 0.88, 1, 1)
+light_energy = 26.0
+light_volumetric_fog_energy = 1.7
+spot_range = 82.0
+spot_attenuation = 1.05
+spot_angle = 60.0
+spot_angle_attenuation = 0.65
 
 [node name="FactoryBayLight_West" type="OmniLight3D" parent="NightLights"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 13.5, -45)
 visible = false
 light_color = Color(1, 0.76, 0.44, 1)
-light_energy = 5.5
-light_volumetric_fog_energy = 1.4
-omni_range = 32.0
-omni_attenuation = 1.1
+light_energy = 11.0
+light_volumetric_fog_energy = 1.5
+omni_range = 38.0
+omni_attenuation = 1.05
 
 [node name="FactoryBayLight_Center" type="OmniLight3D" parent="NightLights"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 13.5, -45)
 visible = false
-light_color = Color(0.32, 0.85, 1, 1)
-light_energy = 6.0
-light_volumetric_fog_energy = 1.5
-omni_range = 34.0
-omni_attenuation = 1.1
+light_color = Color(0.32, 0.88, 1, 1)
+light_energy = 12.0
+light_volumetric_fog_energy = 1.6
+omni_range = 40.0
+omni_attenuation = 1.05
 
 [node name="FactoryBayLight_East" type="OmniLight3D" parent="NightLights"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 13.5, -45)
 visible = false
 light_color = Color(1, 0.78, 0.48, 1)
-light_energy = 5.5
-light_volumetric_fog_energy = 1.4
-omni_range = 32.0
-omni_attenuation = 1.1
+light_energy = 11.0
+light_volumetric_fog_energy = 1.5
+omni_range = 38.0
+omni_attenuation = 1.05
 
 [node name="SiloBeaconLight" type="OmniLight3D" parent="NightLights"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 44, 20, -32)
 visible = false
-light_color = Color(0.35, 0.78, 1, 1)
-light_energy = 6.5
-light_volumetric_fog_energy = 1.4
-omni_range = 38.0
-omni_attenuation = 1.1
+light_color = Color(0.35, 0.82, 1, 1)
+light_energy = 12.0
+light_volumetric_fog_energy = 1.5
+omni_range = 45.0
+omni_attenuation = 1.05
 
 [node name="AmbientDustMotes" type="CPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, -38)

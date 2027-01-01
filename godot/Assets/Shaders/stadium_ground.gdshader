@@ -227,10 +227,10 @@ void fragment() {
 		grid_emissive *= inside_arena;
 
 		final_albedo = base_tarmac + grid_emissive * 0.12;
-		final_normal = mix(nrm, vec3(0.5, 0.5, 1.0), 0.55 + puddle * 0.42);
-		final_roughness = clamp(mix(clamp(rgh * 0.25 + 0.09, 0.08, 0.26), 0.025, puddle), 0.025, 0.30);
-		final_specular = 0.88;
-		final_normal_depth = mix(0.35, 0.06, puddle);
+		final_normal = mix(nrm, vec3(0.5, 0.5, 1.0), 0.45 + puddle * 0.35);
+		final_roughness = clamp(mix(clamp(rgh * 0.28 + 0.22, 0.20, 0.44), 0.09, puddle), 0.08, 0.46);
+		final_specular = 0.56;
+		final_normal_depth = mix(0.40, 0.12, puddle);
 		final_emission = grid_emissive;
 	}
 

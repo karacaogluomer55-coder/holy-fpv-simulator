@@ -509,7 +509,9 @@ public partial class BetaflightOsd : Control
         _countdownLabel.Visible = false;
         overlayRoot.AddChild(_countdownLabel);
 
-        _alertLabel = BmwMotorsportStyle.CreateOsdLabel(19, HorizontalAlignment.Center, BmwMotorsportStyle.SemanticWarning);
+        _alertLabel = BmwMotorsportStyle.CreateOsdLabel(20, HorizontalAlignment.Center, BmwMotorsportStyle.SemanticWarning);
+        _alertLabel.AddThemeConstantOverride("outline_size", 5);
+        _alertLabel.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.96f));
         _alertLabel.AnchorLeft = 0f;
         _alertLabel.AnchorRight = 1f;
         _alertLabel.AnchorTop = 0.5f;

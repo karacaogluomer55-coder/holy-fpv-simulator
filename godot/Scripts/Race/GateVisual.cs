@@ -92,7 +92,9 @@ public partial class GateVisual : Node3D
         _modelInstance.Transform = new Transform3D(localBasis.Scaled(Vector3.One * safeScale), Vector3.Zero);
         AddChild(_modelInstance);
 
-        if (materialLibrary is not null && materialOverride != TrackMaterialId.Default)
+        bool isStructuralMaterial = materialOverride is not (
+            TrackMaterialId.Default or TrackMaterialId.NeonCyan or TrackMaterialId.NeonOrange or TrackMaterialId.NeonRed);
+        if (materialLibrary is not null && isStructuralMaterial)
         {
             materialLibrary.ApplyMaterialOverride(_modelInstance, materialOverride);
         }

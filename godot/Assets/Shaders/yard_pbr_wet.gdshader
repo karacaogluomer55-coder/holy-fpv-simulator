@@ -39,11 +39,11 @@ float value_noise(vec2 p) {
 
 float fbm(vec2 p) {
 	float v = 0.0;
-	float amp = 0.55;
-	for (int i = 0; i < 4; i++) {
+	float amp = 0.62;
+	for (int i = 0; i < 2; i++) {
 		v += amp * value_noise(p);
 		p = p * 2.07 + vec2(17.3, 31.7);
-		amp *= 0.48;
+		amp *= 0.45;
 	}
 	return v;
 }
@@ -53,14 +53,22 @@ void fragment() {
 	vec2 asphalt_uv = wp / tile_size;
 	vec2 outskirt_uv = wp / outskirt_tile_size;
 
-	// Sample 1024px seamless PBR wet cracked asphalt + dirt outskirts
+	// Sample 1024px seamless PBR wet cracked asphalt; only sample dirt outskirts near perimeter
 	vec3 a_col = texture(asphalt_albedo, asphalt_uv).rgb * asphalt_tint.rgb;
 	vec3 a_nrm = texture(asphalt_normal, asphalt_uv).rgb;
 	float a_rgh = texture(asphalt_roughness, asphalt_uv).r;
 
-	vec3 o_col = texture(outskirt_albedo, outskirt_uv).rgb * outskirt_tint.rgb;
-	vec3 o_nrm = texture(outskirt_normal, outskirt_uv).rgb;
-	float o_rgh = texture(outskirt_roughness, outskirt_uv).r;
+	float yard_dist = max(abs(wp.x), abs(wp.y));
+	float outskirt_blend = smoothstep(70.0, 102.0, yard_dist);
+
+	vec3 o_col = a_col;
+	vec3 o_nrm = a_nrm;
+	float o_rgh = a_rgh;
+	if (outskirt_blend > 0.002) {
+		o_col = texture(outskirt_albedo, outskirt_uv).rgb * outskirt_tint.rgb;
+		o_nrm = texture(outskirt_normal, outskirt_uv).rgb;
+		o_rgh = texture(outskirt_roughness, outskirt_uv).r;
+	}
 
 	// Macro variation + concrete expansion slab grid across the active industrial yard
 	float macro_n = value_noise(wp * 0.048);
@@ -80,8 +88,6 @@ void fragment() {
 	yard_col *= (0.86 + 0.20 * macro_n + 0.10 * slab_tone);
 
 	// Crisp weathered expansion joints on the active yard
-	float yard_dist = max(abs(wp.x), abs(wp.y));
-	float outskirt_blend = smoothstep(70.0, 102.0, yard_dist);
 	yard_col = mix(yard_col, joint_color.rgb, joint_mask * (1.0 - outskirt_blend * 0.9) * 0.72);
 
 	// Worn painted industrial runway/lane markings along the launchpad -> factory straight

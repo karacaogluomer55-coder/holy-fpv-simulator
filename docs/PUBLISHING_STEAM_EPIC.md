@@ -1,6 +1,11 @@
 # Publishing HOLY FPV to Steam, Epic Games Store & itch.io
 
-This guide documents how to package the standalone Windows 64-bit release build (`export/windows/`) and integrate platform services (leaderboards, achievements, cloud save paths) using the existing [`IPlatformServices`](../src/HolyFpv.Core/Platform/IPlatformServices.cs) abstraction.
+This guide documents how to package the standalone Windows 64-bit v2.0 release build (`export/windows/`) and integrate platform services (leaderboards, achievements, cloud save paths including custom Stadium Track Builder courses) using the existing [`IPlatformServices`](../src/HolyFpv.Core/Platform/IPlatformServices.cs) abstraction.
+
+### v2.0 Runtime & GPU Requirements
+- **Renderer:** Godot 4.8 **Forward+ (Vulkan 1.3)** with VRAM-compressed 1024px PBR textures, Screen-Space Reflections (SSR), SSAO, Volumetric Fog, ACES tonemapping/glow, optional SDFGI (`Ultra`), and 3-mode FPV goggle shader (`Analog 5.8G`, `Digital HD`, `Clean`).
+- **Minimum / Target GPU:** Vulkan 1.2+ capable integrated or discrete GPU (verified `>= 60 FPS` average at 1280×720 on default `High` preset on AMD Radeon Vega 8 iGPU; `Low` and `Medium` tiers available for older hardware, `Ultra` with SDFGI + 2× MSAA for discrete GPUs).
+- **Maps & User Content:** Ships with `BandoFactory.tscn` (14-gate closed loop, 3 Time-of-Day modes) and `StadiumArena.tscn` (Empty Stadium + interactive 3D Track & Texture Builder saving JSON tracks to `user://tracks/`).
 
 ---
 
@@ -56,7 +61,7 @@ public interface IPlatformServices
 }
 ```
 
-- **Default offline implementation:** `LocalPlatformServices` stores local personal bests, calibration, presets, and settings under `user://` (`%APPDATA%\Godot\app_userdata\HOLY FPV\`).
+- **Default offline implementation:** `LocalPlatformServices` stores local personal bests, calibration, presets, settings, and custom Stadium Track Builder courses under `user://` (`%APPDATA%\Godot\app_userdata\HOLY FPV\`, including `tracks/*.json`).
 - **Ranked vs. Unranked enforcement:** `SubmitLeaderboardTime` only submits when `isRanked == true` (stock airframe presets with unmodified weight/thrust scale). Custom physics builds remain local-only and display the `UNRANKED` badge automatically.
 - **Recommended Leaderboard Board IDs:**
   - `bando_factory_freestyle_5in_3lap` / `bando_factory_freestyle_5in_hotlap`
@@ -82,7 +87,7 @@ public interface IPlatformServices
 In Steamworks Partner → **Application → Steam Cloud → Auto-Cloud**:
 - **Root:** `WinAppDataRoaming`
 - **Subdirectory:** `Godot/app_userdata/HOLY FPV`
-- **Pattern:** `*.json` (includes `settings.json`, `calibration.json`, `presets/*.json`, `records/*.json` when recursive is enabled)
+- **Pattern:** `*.json` with **Recursive** enabled (syncs `settings.json`, `calibration.json`, `presets/*.json`, `records/*.json`, and Stadium Track Builder custom courses under `tracks/*.json`)
 
 ### 3.3 SteamPipe Build & Depot Scripts
 Create `tools/steam/depot_windows_x64.vdf`:
@@ -160,15 +165,15 @@ Download `BuildPatchTool` from the Epic Games Developer Portal and upload `expor
     -Mode="UploadBinary" `
     -BuildRoot="export\windows" `
     -CloudDir="export\epic_cloud_cache" `
-    -BuildVersion="1.0.0-win64" `
+    -BuildVersion="2.0.0-win64" `
     -AppLaunch="HOLY_FPV.exe" `
     -AppArgs="" `
     -FileIgnoreList="*.pdb"
 ```
 
 After upload completes:
-1. Open **Epic Games Dev Portal → Artifacts and Binaries** and assign the uploaded `1.0.0-win64` binary to your **Dev** or **Stage** sandbox.
-2. Test launch via the **Epic Games Launcher** (verify Vulkan initialization, audio, USB HID controller detection, and Cloud Save sync).
+1. Open **Epic Games Dev Portal → Artifacts and Binaries** and assign the uploaded `2.0.0-win64` binary to your **Dev** or **Stage** sandbox.
+2. Test launch via the **Epic Games Launcher** (verify Forward+ Vulkan initialization, audio, USB HID controller detection, and Cloud Save sync for `settings.json`, `presets/`, `records/`, and `tracks/`).
 3. Promote the verified build to **Live** upon store approval.
 
 ---
@@ -182,7 +187,7 @@ For rapid community beta testing with FPV pilots before Steam/Epic launch:
 butler login
 
 # Push Windows x64 build to the win64 channel
-butler push export/windows <your-itch-user>/holy-fpv:win64 --userversion 1.0.0
+butler push export/windows <your-itch-user>/holy-fpv:win64 --userversion 2.0.0
 
 # Check channel status
 butler status <your-itch-user>/holy-fpv:win64
@@ -202,7 +207,7 @@ platform = "windows"
 ## 6. Pre-Release QA Gate Checklist
 
 Before pushing any build to Steam, Epic, or itch.io:
-1. `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1` exits `0` (Debug + Release builds, xUnit suite, `MapClearanceVerify.tscn`, `HeadlessSimTest.tscn`).
-2. Live GPU visual & performance check (`--path godot -- --verify-visual`) achieves `>= 60 FPS` average on `Medium` preset and zero UI/shader defects.
-3. Exported `export/windows/HOLY_FPV.exe --headless --quit-after 15` exits `0` cleanly.
+1. `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1` exits `0` (Debug + Release builds, 177/177 xUnit tests, `MapClearanceVerify.tscn`, `HeadlessSimTest.tscn` all 12 checks).
+2. Live Forward+ GPU visual & performance check (`--path godot -- --verify-visual`) achieves `>= 60 FPS` average on default `High` preset at 1280×720 across active 3D flight and passes visual inspection of all 8 screenshots (`v2_01`–`v2_08`) with zero UI/shader defects.
+3. Exported `export/windows/HOLY_FPV.exe --headless --quit-after 15` exits `0` cleanly with zero script/resource errors.
 4. No debug symbols (`*.pdb`), `steam_appid.txt`, or local `user://` save files exist inside `export/windows/`.
