@@ -189,4 +189,73 @@ public sealed class ArmingStateMachineTests
         Assert.True(cmd.ResetTriggered);
         Assert.Equal(FlightMode.Horizon, cmd.RequestedFlightMode);
     }
+
+    [Fact]
+    public void ManualArm_RefusesToArm_WhenThrottleIsNaNOrInfinite()
+    {
+        var sm = new ArmingStateMachine();
+        sm.ResetForSpawn(requireManualArm: true);
+
+        var nanAttempt = sm.Update(
+            armInput: true,
+            turtleInput: false,
+            throttle: float.NaN,
+            requireManualArm: true,
+            isInverted: false);
+
+        Assert.False(nanAttempt.IsArmed);
+        Assert.Equal("THROTTLE HIGH", nanAttempt.PreArmBlockedReason);
+
+        // Also blocks disarmed turtle mode when throttle is NaN
+        var nanTurtle = sm.Update(
+            armInput: false,
+            turtleInput: true,
+            throttle: float.NaN,
+            requireManualArm: true,
+            isInverted: true);
+
+        Assert.False(nanTurtle.IsArmed);
+        Assert.False(nanTurtle.IsTurtleActive);
+
+        // Clean safe re-arm after releasing switch and lowering throttle to finite <= 5%
+        var armed = sm.Update(
+            armInput: true,
+            turtleInput: false,
+            throttle: 0.0f,
+            requireManualArm: true,
+            isInverted: false);
+
+        Assert.True(armed.IsArmed);
+        Assert.Null(armed.PreArmBlockedReason);
+    }
+
+    [Fact]
+    public void TurtleMode_IgnoredWhileUpright_AndActiveWhileInverted()
+    {
+        // Auto-Arm mode: bumping turtle switch while upright must NOT engage turtle mode
+        var autoSm = new ArmingStateMachine();
+        autoSm.ResetForSpawn(requireManualArm: false);
+
+        var autoUpright = autoSm.Update(armInput: false, turtleInput: true, throttle: 0.4f, requireManualArm: false, isInverted: false);
+        Assert.True(autoUpright.IsArmed);
+        Assert.False(autoUpright.IsTurtleActive);
+
+        var autoInverted = autoSm.Update(armInput: false, turtleInput: true, throttle: 0.0f, requireManualArm: false, isInverted: true);
+        Assert.True(autoInverted.IsTurtleActive);
+
+        // Manual-Arm mode (armed and disarmed): upright ignores turtle, inverted engages
+        var manualSm = new ArmingStateMachine();
+        manualSm.ResetForSpawn(requireManualArm: true);
+
+        var manualDisarmedUpright = manualSm.Update(armInput: false, turtleInput: true, throttle: 0.0f, requireManualArm: true, isInverted: false);
+        Assert.False(manualDisarmedUpright.IsTurtleActive);
+
+        var manualArmedUpright = manualSm.Update(armInput: true, turtleInput: true, throttle: 0.0f, requireManualArm: true, isInverted: false);
+        Assert.True(manualArmedUpright.IsArmed);
+        Assert.False(manualArmedUpright.IsTurtleActive);
+
+        var manualArmedInverted = manualSm.Update(armInput: true, turtleInput: true, throttle: 0.0f, requireManualArm: true, isInverted: true);
+        Assert.True(manualArmedInverted.IsArmed);
+        Assert.True(manualArmedInverted.IsTurtleActive);
+    }
 }

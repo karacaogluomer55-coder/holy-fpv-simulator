@@ -48,6 +48,9 @@ public sealed class ArmingStateMachine
         bool requireManualArm,
         bool isInverted)
     {
+        bool isSafeThrottle = float.IsFinite(throttle) && throttle <= MaxSafeArmThrottle;
+        bool canTurtle = turtleInput && isInverted;
+
         if (!requireManualArm)
         {
             _throttleHighLockout = false;
@@ -66,7 +69,7 @@ public sealed class ArmingStateMachine
 
             Current = new ArmingStatus(
                 IsArmed: isArmed,
-                IsTurtleActive: turtleInput,
+                IsTurtleActive: canTurtle,
                 PreArmBlockedReason: null);
             return Current;
         }
@@ -78,12 +81,12 @@ public sealed class ArmingStateMachine
             if (!armInput)
             {
                 _throttleHighLockout = false;
-                bool turtleOnGround = turtleInput && throttle <= MaxSafeArmThrottle;
+                bool turtleOnGround = canTurtle && isSafeThrottle;
                 Current = new ArmingStatus(false, turtleOnGround, null);
             }
             else
             {
-                Current = new ArmingStatus(true, turtleInput, null);
+                Current = new ArmingStatus(true, canTurtle, null);
             }
 
             return Current;
@@ -93,20 +96,20 @@ public sealed class ArmingStateMachine
         if (!armInput)
         {
             _throttleHighLockout = false;
-            bool turtleRequestedDisarmed = turtleInput && throttle <= MaxSafeArmThrottle;
+            bool turtleRequestedDisarmed = canTurtle && isSafeThrottle;
             Current = new ArmingStatus(false, turtleRequestedDisarmed, null);
             return Current;
         }
 
         // armInput == true while disarmed: enforce Betaflight pre-arm throttle lockout
-        if (_throttleHighLockout || throttle > MaxSafeArmThrottle)
+        if (_throttleHighLockout || !isSafeThrottle)
         {
             _throttleHighLockout = true;
             Current = new ArmingStatus(false, false, ThrottleHighReason);
             return Current;
         }
 
-        Current = new ArmingStatus(true, turtleInput, null);
+        Current = new ArmingStatus(true, canTurtle, null);
         return Current;
     }
 }

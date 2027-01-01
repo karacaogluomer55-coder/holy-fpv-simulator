@@ -50,16 +50,25 @@ public sealed class PresetStore
         {
             foreach (string filePath in Directory.EnumerateFiles(_directoryPath, "*.json"))
             {
-                string json = File.ReadAllText(filePath);
-                QuadParameters? loaded = JsonSerializer.Deserialize<QuadParameters>(json, SerializerOptions);
+                QuadParameters? loaded;
+                try
+                {
+                    string json = File.ReadAllText(filePath);
+                    loaded = JsonSerializer.Deserialize<QuadParameters>(json, SerializerOptions);
+                }
+                catch (Exception ex) when (ex is JsonException or IOException)
+                {
+                    continue;
+                }
+
                 if (loaded is null || string.IsNullOrWhiteSpace(loaded.Id))
                 {
                     continue;
                 }
 
-                if (stockById.ContainsKey(loaded.Id))
+                if (stockById.TryGetValue(loaded.Id, out QuadParameters? canonicalStock))
                 {
-                    stockById[loaded.Id] = loaded with { IsStock = true };
+                    stockById[canonicalStock.Id] = loaded with { Id = canonicalStock.Id, IsStock = true };
                 }
                 else
                 {
@@ -89,8 +98,10 @@ public sealed class PresetStore
         ArgumentNullException.ThrowIfNull(preset);
         ValidatePresetId(preset.Id);
 
-        bool isStock = DronePresetCatalog.GetStockById(preset.Id) is not null;
-        QuadParameters normalized = preset with { IsStock = isStock };
+        QuadParameters? stockMatch = DronePresetCatalog.GetStockById(preset.Id);
+        QuadParameters normalized = stockMatch is not null
+            ? preset with { Id = stockMatch.Id, IsStock = true }
+            : preset with { IsStock = false };
 
         Directory.CreateDirectory(_directoryPath);
         string filePath = GetPresetFilePath(normalized.Id);

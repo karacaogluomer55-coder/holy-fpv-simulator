@@ -241,4 +241,50 @@ public sealed class PresetStoreTests : IDisposable
 
         Assert.Throws<ArgumentException>(() => store.ResetStock("not_a_stock_preset"));
     }
+
+    [Fact]
+    public void SaveAndResetStock_WithUppercaseStockId_NormalizesCanonicalIdAndResetsCleanly()
+    {
+        var store = new PresetStore(_tempDir);
+        var upperModified = DronePresetCatalog.Freestyle5In6S with
+        {
+            Id = "FREESTYLE_5IN_6S",
+            CameraUptiltDeg = 33f,
+        };
+
+        var saved = store.SaveCustom(upperModified);
+        Assert.Equal("freestyle_5in_6s", saved.Id);
+        Assert.True(saved.IsStock);
+
+        var loaded = Assert.Single(new PresetStore(_tempDir).ListAll(), p => p.Id == "freestyle_5in_6s");
+        Assert.Equal(33f, loaded.CameraUptiltDeg, precision: 3);
+
+        var restored = store.ResetStock("FREESTYLE_5IN_6S");
+        Assert.Equal("freestyle_5in_6s", restored.Id);
+        Assert.Equal(25f, restored.CameraUptiltDeg, precision: 3);
+
+        var afterReset = Assert.Single(new PresetStore(_tempDir).ListAll(), p => p.Id == "freestyle_5in_6s");
+        Assert.Equal(25f, afterReset.CameraUptiltDeg, precision: 3);
+    }
+
+    [Fact]
+    public void ListAll_SkipsCorruptJsonFile_AndStillReturnsStockAndValidCustomPresets()
+    {
+        var store = new PresetStore(_tempDir);
+        store.SaveCustom(DronePresetCatalog.Race5In6S with
+        {
+            Id = "valid_custom",
+            Name = "Valid Custom",
+            IsStock = false,
+        });
+
+        File.WriteAllText(Path.Combine(_tempDir, "corrupt_preset.json"), "{ \"Id\": \"broken\", \"MassKg\": ");
+
+        var all = new PresetStore(_tempDir).ListAll();
+        Assert.Equal(4, all.Count);
+        Assert.Contains(all, p => p.Id == "freestyle_5in_6s" && p.IsStock);
+        Assert.Contains(all, p => p.Id == "race_5in_6s" && p.IsStock);
+        Assert.Contains(all, p => p.Id == "cinewhoop_35in_4s" && p.IsStock);
+        Assert.Contains(all, p => p.Id == "valid_custom" && !p.IsStock);
+    }
 }
