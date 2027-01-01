@@ -35,6 +35,7 @@ public partial class RaceCourseManager : Node3D
     private RaceRecordStore? _recordStore;
     private bool _initialized;
     private bool _ghostEnabled = true;
+    private bool _hasCrossedStartLine;
 
     public RaceCourse Course { get; } = BandoCourseData.CreateDefaultCourse();
 
@@ -94,6 +95,7 @@ public partial class RaceCourseManager : Node3D
             countdownSec: DefaultCountdownSec);
 
         _passedGatesInCurrentLap.Clear();
+        _hasCrossedStartLine = false;
         SetGatesVisible(true);
 
         if (_ghostVisual is not null)
@@ -111,6 +113,7 @@ public partial class RaceCourseManager : Node3D
         EnsureInitialized();
         Session = new RaceSession();
         _passedGatesInCurrentLap.Clear();
+        _hasCrossedStartLine = false;
         ActivePersonalBest = null;
         ActiveGhostTrack = null;
 
@@ -131,8 +134,16 @@ public partial class RaceCourseManager : Node3D
             return;
         }
 
-        Session.Restart();
+        Session.Start(
+            course: Course,
+            format: Session.Format,
+            dronePresetId: Session.DronePresetId,
+            isStockRanked: Session.IsRanked,
+            existingPbTotalOrLapSec: ActivePersonalBest?.BestTimeSec,
+            referenceSplits: ActivePersonalBest?.GateSplitTimes,
+            countdownSec: DefaultCountdownSec);
         _passedGatesInCurrentLap.Clear();
+        _hasCrossedStartLine = false;
 
         if (_ghostVisual is not null)
         {
@@ -155,13 +166,18 @@ public partial class RaceCourseManager : Node3D
             ToNumerics(orientation),
             dt);
 
+        if (result.GatePassed && result.PassedGateIndex == 0)
+        {
+            _hasCrossedStartLine = true;
+        }
+
         // Update ghost drone playback to match the active race clock.
         if (_ghostVisual is not null)
         {
             if (Session.State == RaceState.Running && ActiveGhostTrack is not null)
             {
                 float ghostTime = Session.Format == RaceFormat.RollingHotlap
-                    ? Session.CurrentLapElapsedSec
+                    ? (_hasCrossedStartLine ? Session.CurrentLapElapsedSec : 0f)
                     : Session.ElapsedSec;
                 _ghostVisual.UpdateTime(ghostTime);
             }
