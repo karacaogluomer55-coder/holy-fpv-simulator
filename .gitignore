@@ -1,0 +1,25 @@
+# Portable Godot engine binary
+tools/godot/
+
+# Agent / workflow scratch metadata
+.superpowers/
+
+# .NET build artifacts
+**/bin/
+**/obj/
+*.user
+*.suo
+*.tmp
+.vs/
+.idea/
+
+# Godot 4 .NET generated / cache directories
+godot/.godot/
+.godot/
+.mono/
+data_*/
+export/
+
+# OS files
+Thumbs.db
+.DS_Store
