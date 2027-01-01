@@ -9,33 +9,18 @@ using HolyFpv.Godot.Maps;
 namespace HolyFpv.Godot.UI;
 
 /// <summary>
-/// Left-anchored BMW M Motorsport main menu overlaid over the live 3D orbiting launchpad.
+/// Restored calm, spacious BMW M Motorsport main menu overlaid over the live 3D orbiting launchpad.
+/// Shows only the brand identity, compact 1-line active quad pill, 5 clean primary actions, and slim bottom status bar.
 /// </summary>
 public partial class MainMenu : Control
 {
-    public event Action? FreeFlightRequested;
-    public event Action? ThreeLapRaceRequested;
-    public event Action? HotlapRequested;
+    public event Action? PlaySetupRequested;
     public event Action? TrackBuilderRequested;
     public event Action? TuningRequested;
-    public event Action? CalibrationRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
-    public event Action<int>? DroneCycleRequested;
-    public event Action<MapId>? MapSelected;
-    public event Action<TimeOfDayPreset>? TimeOfDaySelected;
 
-    private Label? _droneNameLabel;
-    private Label? _droneTagLabel;
-    private Label? _twrValue;
-    private Label? _weightValue;
-    private Label? _tiltValue;
-    private Button? _bandoMapChip;
-    private Button? _stadiumMapChip;
-    private Button? _goldenTodChip;
-    private Button? _overcastTodChip;
-    private Button? _nightTodChip;
-    private Button? _freeFlightBtn;
+    private Label? _activeQuadPillLabel;
     private Label? _controllerBarLabel;
     private Label? _pbBarLabel;
     private bool _built;
@@ -54,35 +39,20 @@ public partial class MainMenu : Control
         MapId activeMap = MapId.BandoFactory,
         TimeOfDayPreset activeTimeOfDay = TimeOfDayPreset.GoldenHour)
     {
+        _ = activeTimeOfDay;
         EnsureBuilt();
 
-        _droneNameLabel!.Text = activePreset.Name.ToUpperInvariant();
-        _droneTagLabel!.Text = activePreset.IsStock ? "STOCK SPEC" : "CUSTOM BUILD";
-        _droneTagLabel.AddThemeColorOverride(
-            "font_color",
-            activePreset.IsStock ? BmwMotorsportStyle.MBlueDark : BmwMotorsportStyle.SemanticWarning);
-
-        _twrValue!.Text = string.Create(CultureInfo.InvariantCulture, $"{activePreset.ThrustToWeightRatio:0.0}:1");
-        _weightValue!.Text = string.Create(CultureInfo.InvariantCulture, $"{(activePreset.EffectiveMassKg * 1000f):0}G");
-        _tiltValue!.Text = string.Create(CultureInfo.InvariantCulture, $"{activePreset.CameraUptiltDeg:0}°");
-
-        BmwMotorsportStyle.ApplyChipSelectedStyle(_bandoMapChip!, activeMap == MapId.BandoFactory);
-        BmwMotorsportStyle.ApplyChipSelectedStyle(_stadiumMapChip!, activeMap == MapId.StadiumArena);
-
-        BmwMotorsportStyle.ApplyChipSelectedStyle(_goldenTodChip!, activeTimeOfDay == TimeOfDayPreset.GoldenHour);
-        BmwMotorsportStyle.ApplyChipSelectedStyle(_overcastTodChip!, activeTimeOfDay == TimeOfDayPreset.OvercastWet);
-        BmwMotorsportStyle.ApplyChipSelectedStyle(_nightTodChip!, activeTimeOfDay == TimeOfDayPreset.NightNeon);
-
-        _freeFlightBtn!.Text = activeMap == MapId.StadiumArena
-            ? "FREE FLIGHT (STADIUM ARENA)"
-            : "FREE FLIGHT (BANDO FACTORY)";
+        _activeQuadPillLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"ACTIVE QUAD: {activePreset.Name.ToUpperInvariant()}  ·  {activePreset.ThrustToWeightRatio:0.0}:1 TWR");
 
         string ctrlPrefix = usingKbm ? "INPUT: KEYBOARD + MOUSE" : $"INPUT: {controllerName.ToUpperInvariant()}";
         _controllerBarLabel!.Text = ctrlPrefix;
 
+        string mapLabel = activeMap == MapId.StadiumArena ? "STADIUM ARENA" : "BANDO MEGA-FACTORY";
         string racePbStr = threeLapPb is not null ? OsdFormatter.FormatTimerMmSsCc(threeLapPb.BestTimeSec) : "--:--.--";
         string hotlapPbStr = hotlapPb is not null ? OsdFormatter.FormatTimerMmSsCc(hotlapPb.BestTimeSec) : "--:--.--";
-        _pbBarLabel!.Text = $"PB 3-LAP: {racePbStr}   |   PB HOTLAP: {hotlapPbStr}";
+        _pbBarLabel!.Text = $"{mapLabel}   ·   PB 3-LAP: {racePbStr}   ·   HOTLAP: {hotlapPbStr}";
     }
 
     private void EnsureBuilt()
@@ -98,7 +68,7 @@ public partial class MainMenu : Control
         BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
-        // Subtle left-side dark column backing so live 3D drone shines on the right
+        // Calm left-anchored dark motorsport column letting the live 3D drone shine on the right
         var leftBackdrop = new PanelContainer
         {
             AnchorLeft = 0f,
@@ -107,148 +77,71 @@ public partial class MainMenu : Control
             AnchorBottom = 1f,
             OffsetLeft = 0f,
             OffsetTop = 0f,
-            OffsetRight = 445f,
-            OffsetBottom = -38f,
+            OffsetRight = 450f,
+            OffsetBottom = -42f,
         };
         leftBackdrop.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.MenuSideScrim, BmwMotorsportStyle.BorderStrong, 1, 20, 10));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.MenuSideScrim, BmwMotorsportStyle.BorderStrong, 1, 34, 30));
         AddChild(leftBackdrop);
 
-        var scroll = new ScrollContainer
+        var centerWrap = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            Alignment = BoxContainer.AlignmentMode.Center,
         };
-        leftBackdrop.AddChild(scroll);
+        centerWrap.AddThemeConstantOverride("separation", 0);
+        leftBackdrop.AddChild(centerWrap);
 
         var rootCol = new VBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        rootCol.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(rootCol);
+        rootCol.AddThemeConstantOverride("separation", 22);
+        centerWrap.AddChild(rootCol);
 
-        // Brand Wordmark + BMW M Tricolor Stripe
+        // Brand Wordmark (44px) + 4px BMW M Tricolor Stripe + Subtitle
         var brandBox = new VBoxContainer();
-        brandBox.AddThemeConstantOverride("separation", 2);
+        brandBox.AddThemeConstantOverride("separation", 8);
         rootCol.AddChild(brandBox);
 
-        var title = BmwMotorsportStyle.CreateHeadingLabel("HOLY FPV", 28, BmwMotorsportStyle.InkWhite);
+        var title = BmwMotorsportStyle.CreateHeadingLabel("HOLY FPV", 44, BmwMotorsportStyle.InkWhite);
         brandBox.AddChild(title);
 
-        brandBox.AddChild(BmwMotorsportStyle.CreateTricolorStripe(3f));
+        brandBox.AddChild(BmwMotorsportStyle.CreateTricolorStripe(4f));
 
-        var subtitle = BmwMotorsportStyle.CreateHeadingLabel("FREESTYLE & RACING SIMULATOR", 10, BmwMotorsportStyle.BodyText);
+        var subtitle = BmwMotorsportStyle.CreateHeadingLabel("FPV FREESTYLE & RACING SIMULATOR", 12, BmwMotorsportStyle.BodyText);
         brandBox.AddChild(subtitle);
 
-        // Map & Time-of-Day Selector Card
-        var envCard = new PanelContainer();
-        envCard.AddThemeStyleboxOverride(
+        // Compact 1-line active quad pill
+        var quadPill = new PanelContainer();
+        quadPill.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 10, 7));
-        rootCol.AddChild(envCard);
+            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueLight, 14, 10));
+        rootCol.AddChild(quadPill);
 
-        var envCol = new VBoxContainer();
-        envCol.AddThemeConstantOverride("separation", 4);
-        envCard.AddChild(envCol);
+        _activeQuadPillLabel = BmwMotorsportStyle.CreateMonoLabel(
+            "ACTIVE QUAD: 5\" FREESTYLE 6S  ·  7.2:1 TWR",
+            12,
+            BmwMotorsportStyle.InkWhite);
+        _activeQuadPillLabel.ClipText = true;
+        quadPill.AddChild(_activeQuadPillLabel);
 
-        envCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("MAP ARENA", 10, BmwMotorsportStyle.MutedText));
-        var mapRow = new HBoxContainer();
-        mapRow.AddThemeConstantOverride("separation", 6);
-        envCol.AddChild(mapRow);
-
-        _bandoMapChip = BmwMotorsportStyle.CreateSelectableChip("BANDO FACTORY", true, () => MapSelected?.Invoke(MapId.BandoFactory), 25f);
-        _stadiumMapChip = BmwMotorsportStyle.CreateSelectableChip("STADIUM ARENA", false, () => MapSelected?.Invoke(MapId.StadiumArena), 25f);
-        _bandoMapChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _stadiumMapChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        mapRow.AddChild(_bandoMapChip);
-        mapRow.AddChild(_stadiumMapChip);
-
-        envCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("TIME OF DAY", 10, BmwMotorsportStyle.MutedText));
-        var todRow = new HBoxContainer();
-        todRow.AddThemeConstantOverride("separation", 6);
-        envCol.AddChild(todRow);
-
-        _goldenTodChip = BmwMotorsportStyle.CreateSelectableChip("GOLDEN", true, () => TimeOfDaySelected?.Invoke(TimeOfDayPreset.GoldenHour), 24f);
-        _overcastTodChip = BmwMotorsportStyle.CreateSelectableChip("OVERCAST", false, () => TimeOfDaySelected?.Invoke(TimeOfDayPreset.OvercastWet), 24f);
-        _nightTodChip = BmwMotorsportStyle.CreateSelectableChip("NIGHT NEON", false, () => TimeOfDaySelected?.Invoke(TimeOfDayPreset.NightNeon), 24f);
-        _goldenTodChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _overcastTodChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _nightTodChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        todRow.AddChild(_goldenTodChip);
-        todRow.AddChild(_overcastTodChip);
-        todRow.AddChild(_nightTodChip);
-
-        // Active Drone Selector Card
-        var droneCard = new PanelContainer();
-        droneCard.AddThemeStyleboxOverride(
-            "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 12, 7));
-        rootCol.AddChild(droneCard);
-
-        var droneCol = new VBoxContainer();
-        droneCol.AddThemeConstantOverride("separation", 6);
-        droneCard.AddChild(droneCol);
-
-        var droneHeaderRow = new HBoxContainer();
-        droneHeaderRow.AddThemeConstantOverride("separation", 8);
-        droneCol.AddChild(droneHeaderRow);
-
-        var prevBtn = BmwMotorsportStyle.CreateSecondaryButton("<", () => DroneCycleRequested?.Invoke(-1), 28f);
-        prevBtn.CustomMinimumSize = new Vector2(34f, 28f);
-        droneHeaderRow.AddChild(prevBtn);
-
-        var droneTitleBox = new VBoxContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            Alignment = BoxContainer.AlignmentMode.Center,
-        };
-        droneTitleBox.AddThemeConstantOverride("separation", 1);
-        droneHeaderRow.AddChild(droneTitleBox);
-
-        _droneNameLabel = BmwMotorsportStyle.CreateHeadingLabel("5\" FREESTYLE 6S", 14, BmwMotorsportStyle.InkWhite);
-        _droneNameLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _droneTagLabel = BmwMotorsportStyle.CreateHeadingLabel("STOCK SPEC", 10, BmwMotorsportStyle.MBlueDark);
-        _droneTagLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        droneTitleBox.AddChild(_droneNameLabel);
-        droneTitleBox.AddChild(_droneTagLabel);
-
-        var nextBtn = BmwMotorsportStyle.CreateSecondaryButton(">", () => DroneCycleRequested?.Invoke(1), 28f);
-        nextBtn.CustomMinimumSize = new Vector2(34f, 28f);
-        droneHeaderRow.AddChild(nextBtn);
-
-        var specsRow = new HBoxContainer();
-        specsRow.AddThemeConstantOverride("separation", 6);
-        droneCol.AddChild(specsRow);
-
-        specsRow.AddChild(BmwMotorsportStyle.CreateSpecCell("TWR", out _twrValue));
-        specsRow.AddChild(BmwMotorsportStyle.CreateSpecCell("WEIGHT", out _weightValue));
-        specsRow.AddChild(BmwMotorsportStyle.CreateSpecCell("TILT", out _tiltValue));
-
-        // Primary Mode Launch Actions
+        // 5 Spacious, High-Contrast Primary Navigation Buttons (52px tall, 16px label, 12px spacing)
         var actionsCol = new VBoxContainer();
-        actionsCol.AddThemeConstantOverride("separation", 4);
+        actionsCol.AddThemeConstantOverride("separation", 12);
         rootCol.AddChild(actionsCol);
 
-        _freeFlightBtn = BmwMotorsportStyle.CreatePrimaryButton("FREE FLIGHT (BANDO FACTORY)", () => FreeFlightRequested?.Invoke(), 32f);
-        actionsCol.AddChild(_freeFlightBtn);
-        actionsCol.AddChild(BmwMotorsportStyle.CreatePrimaryButton("TIME TRIAL — 3 LAP RACE", () => ThreeLapRaceRequested?.Invoke(), 31f));
-        actionsCol.AddChild(BmwMotorsportStyle.CreatePrimaryButton("TIME TRIAL — HOTLAP", () => HotlapRequested?.Invoke(), 31f));
+        Button flyBtn = CreateMenuButton("FLY", () => PlaySetupRequested?.Invoke(), isPrimaryHero: true);
+        actionsCol.AddChild(flyBtn);
 
-        Button builderBtn = BmwMotorsportStyle.CreatePrimaryButton("STADIUM TRACK BUILDER", () => TrackBuilderRequested?.Invoke(), 32f);
-        builderBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 14, 6));
-        actionsCol.AddChild(builderBtn);
+        actionsCol.AddChild(CreateMenuButton("STADIUM TRACK BUILDER", () => TrackBuilderRequested?.Invoke()));
+        actionsCol.AddChild(CreateMenuButton("GARAGE & TUNING", () => TuningRequested?.Invoke()));
+        actionsCol.AddChild(CreateMenuButton("SETTINGS", () => SettingsRequested?.Invoke()));
+        actionsCol.AddChild(CreateMenuButton("QUIT", () => QuitRequested?.Invoke(), isDanger: true));
 
-        actionsCol.AddChild(new HSeparator());
-
-        actionsCol.AddChild(BmwMotorsportStyle.CreateSecondaryButton("GARAGE & BETAFLIGHT TUNING", () => TuningRequested?.Invoke(), 29f, HorizontalAlignment.Left));
-        actionsCol.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CONTROLLER CALIBRATION", () => CalibrationRequested?.Invoke(), 29f, HorizontalAlignment.Left));
-        actionsCol.AddChild(BmwMotorsportStyle.CreateSecondaryButton("GRAPHICS & AUDIO SETTINGS", () => SettingsRequested?.Invoke(), 29f, HorizontalAlignment.Left));
-        actionsCol.AddChild(BmwMotorsportStyle.CreateDangerButton("QUIT", () => QuitRequested?.Invoke(), 28f));
-
-        // Bottom Telemetry Strip
+        // Slim Bottom Status Strip
         var bottomBar = new PanelContainer
         {
             AnchorLeft = 0f,
@@ -256,23 +149,80 @@ public partial class MainMenu : Control
             AnchorRight = 1f,
             AnchorBottom = 1f,
             OffsetLeft = 0f,
-            OffsetTop = -38f,
+            OffsetTop = -42f,
             OffsetRight = 0f,
             OffsetBottom = 0f,
         };
         bottomBar.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 20, 8));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 24, 10));
         AddChild(bottomBar);
 
         var bottomRow = new HBoxContainer();
+        bottomRow.AddThemeConstantOverride("separation", 16);
         bottomBar.AddChild(bottomRow);
 
         _controllerBarLabel = BmwMotorsportStyle.CreateMonoLabel("INPUT: KEYBOARD + MOUSE", 12, BmwMotorsportStyle.BodyText);
         _controllerBarLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         bottomRow.AddChild(_controllerBarLabel);
 
-        _pbBarLabel = BmwMotorsportStyle.CreateMonoLabel("PB 3-LAP: --:--.--   |   PB HOTLAP: --:--.--", 12, BmwMotorsportStyle.InkWhite, HorizontalAlignment.Right);
+        _pbBarLabel = BmwMotorsportStyle.CreateMonoLabel(
+            "BANDO MEGA-FACTORY   ·   PB 3-LAP: --:--.--   ·   HOTLAP: --:--.--",
+            12,
+            BmwMotorsportStyle.InkWhite,
+            HorizontalAlignment.Right);
         bottomRow.AddChild(_pbBarLabel);
+    }
+
+    private static Button CreateMenuButton(string label, Action onPressed, bool isPrimaryHero = false, bool isDanger = false)
+    {
+        var btn = new Button
+        {
+            Text = label.ToUpperInvariant(),
+            CustomMinimumSize = new Vector2(0f, 52f),
+            FocusMode = FocusModeEnum.All,
+            Alignment = HorizontalAlignment.Left,
+        };
+        btn.AddThemeFontOverride("font", BmwMotorsportStyle.GetUiBoldFont());
+        btn.AddThemeFontSizeOverride("font_size", 16);
+
+        if (isPrimaryHero)
+        {
+            var normal = BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.InkWhite, 1, 20, 12);
+            normal.BorderWidthLeft = 4;
+            normal.BorderColor = BmwMotorsportStyle.InkWhite;
+
+            var hover = BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceHover, BmwMotorsportStyle.MBlueDark, 1, 20, 12);
+            hover.BorderWidthLeft = 4;
+
+            var pressed = BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfacePressed, BmwMotorsportStyle.MRed, 1, 20, 12);
+            pressed.BorderWidthLeft = 4;
+
+            btn.AddThemeStyleboxOverride("normal", normal);
+            btn.AddThemeStyleboxOverride("hover", hover);
+            btn.AddThemeStyleboxOverride("focus", hover);
+            btn.AddThemeStyleboxOverride("pressed", pressed);
+            btn.AddThemeColorOverride("font_color", BmwMotorsportStyle.InkWhite);
+        }
+        else if (isDanger)
+        {
+            btn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 20, 12));
+            btn.AddThemeStyleboxOverride("hover", BmwMotorsportStyle.CreateAccentLeftBox(new Color(0.24f, 0.08f, 0.08f), BmwMotorsportStyle.SemanticDanger, 18, 12));
+            btn.AddThemeStyleboxOverride("focus", BmwMotorsportStyle.CreateAccentLeftBox(new Color(0.24f, 0.08f, 0.08f), BmwMotorsportStyle.SemanticDanger, 18, 12));
+            btn.AddThemeStyleboxOverride("pressed", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfacePressed, BmwMotorsportStyle.SemanticDanger, 18, 12));
+            btn.AddThemeColorOverride("font_color", BmwMotorsportStyle.BodyText);
+            btn.AddThemeColorOverride("font_hover_color", BmwMotorsportStyle.InkWhite);
+        }
+        else
+        {
+            btn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 20, 12));
+            btn.AddThemeStyleboxOverride("hover", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceHover, BmwMotorsportStyle.MBlueDark, 18, 12));
+            btn.AddThemeStyleboxOverride("focus", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceHover, BmwMotorsportStyle.InkWhite, 18, 12));
+            btn.AddThemeStyleboxOverride("pressed", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfacePressed, BmwMotorsportStyle.InkWhite, 18, 12));
+            btn.AddThemeColorOverride("font_color", BmwMotorsportStyle.InkWhite);
+        }
+
+        btn.Pressed += onPressed;
+        return btn;
     }
 }

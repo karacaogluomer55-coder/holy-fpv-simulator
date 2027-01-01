@@ -7,15 +7,24 @@ using HolyFpv.Godot.Input;
 namespace HolyFpv.Godot.UI;
 
 /// <summary>
-/// Interactive Controller Calibration Wizard supporting USB HID FPV Radios (EdgeTX/OpenTX/TBS/ELRS),
-/// DualShock/DualSense/Xbox gamepads, and Keyboard+Mouse status with live raw axis bars,
-/// 4-step calibration flow, AUX switch capture, and live StickOverlay verification.
+/// Step-by-step 5-page Controller Calibration Wizard supporting USB HID FPV Radios (EdgeTX/OpenTX/TBS/ELRS),
+/// DualShock/DualSense/Xbox gamepads, and Keyboard+Mouse with persistent live raw axes and StickOverlay preview.
 /// </summary>
 public partial class CalibrationWizard : Control
 {
     public event Action? Closed;
 
     private const int VisibleAxisCount = 8;
+    private const int StepCount = 5;
+
+    private static readonly string[] StepTitles =
+    [
+        "1. CONTROLLER",
+        "2. CENTER & SWEEP",
+        "3. ASSIGN STICKS",
+        "4. AUX SWITCHES",
+        "5. VERIFY & SAVE",
+    ];
 
     private enum AuxSlot
     {
@@ -33,30 +42,49 @@ public partial class CalibrationWizard : Control
     private readonly float[] _sweepMin = new float[VisibleAxisCount];
     private readonly float[] _sweepMax = new float[VisibleAxisCount];
 
+    private readonly Button[] _stepPillButtons = new Button[StepCount];
+    private readonly Control[] _stepPages = new Control[StepCount];
+
     private GodotInputBridge? _inputBridge;
     private ControllerProfile _workingProfile = new();
+    private int _currentStep;
 
     private Label? _deviceNameLabel;
     private Label? _deviceKindBadge;
+    private Label? _headerDeviceSummary;
     private Label? _wizardStatusLabel;
     private StickOverlay? _stickPreview;
 
+    // Step 1 controls
     private readonly Button[] _radioModeChips = new Button[4];
     private Button? _fullRangeChip;
     private Button? _springCenterChip;
 
-    // Axis assignment controls (0=Throttle, 1=Yaw, 2=Pitch, 3=Roll)
+    // Step 2 controls
+    private Button? _sweepToggleBtn;
+    private Label? _centerReadoutLabel;
+    private Label? _sweepReadoutLabel;
+
+    // Step 3: Axis assignment controls (0=Throttle, 1=Yaw, 2=Pitch, 3=Roll)
     private readonly Label[] _assignAxisLabels = new Label[4];
     private readonly CheckBox[] _assignInvertBoxes = new CheckBox[4];
     private readonly HSlider[] _assignDeadzoneSliders = new HSlider[4];
     private readonly Label[] _assignDeadzoneLabels = new Label[4];
 
-    // AUX status labels
+    // Step 4: AUX status labels
     private Label? _auxArmLabel;
     private Label? _auxAngleLabel;
     private Label? _auxHorizonLabel;
     private Label? _auxTurtleLabel;
     private Label? _auxResetLabel;
+
+    // Step 5: Summary label
+    private Label? _summaryTextLabel;
+
+    // Footer nav buttons
+    private Button? _backStepBtn;
+    private Button? _nextStepBtn;
+    private Button? _saveFooterBtn;
 
     private bool _sweepingExtremes;
     private int _detectingStickSlot = -1;
@@ -65,6 +93,8 @@ public partial class CalibrationWizard : Control
     private bool[] _captureBaselineButtons = Array.Empty<bool>();
     private bool _suppressUiEvents;
     private bool _built;
+
+    public int CurrentStep => _currentStep;
 
     public override void _Ready()
     {
@@ -80,8 +110,54 @@ public partial class CalibrationWizard : Control
         _detectingStickSlot = -1;
         _capturingAux = AuxSlot.None;
 
+        SelectStep(0);
         RefreshHeaderAndControls();
-        _wizardStatusLabel!.Text = "STEP 1: CENTER ALL STICKS AND CLICK [CAPTURE CENTERS], OR CLICK [AUTO-DETECT DEFAULTS].";
+        _wizardStatusLabel!.Text = "STEP 1: CONFIRM YOUR CONTROLLER, RADIO MODE & THROTTLE TYPE, OR CLICK [AUTO-DETECT DEFAULTS].";
+    }
+
+    public void SelectStep(int stepIndex)
+    {
+        EnsureBuilt();
+        _currentStep = Math.Clamp(stepIndex, 0, StepCount - 1);
+
+        // Cancel transient interactive captures when leaving their step
+        if (_currentStep != 1)
+        {
+            _sweepingExtremes = false;
+        }
+
+        if (_currentStep != 2)
+        {
+            _detectingStickSlot = -1;
+        }
+
+        if (_currentStep != 3)
+        {
+            _capturingAux = AuxSlot.None;
+        }
+
+        for (int i = 0; i < StepCount; i++)
+        {
+            bool active = i == _currentStep;
+            bool completed = i < _currentStep;
+            BmwMotorsportStyle.ApplyStepPillStyle(_stepPillButtons[i], active, completed);
+            _stepPages[i].Visible = active;
+        }
+
+        if (_backStepBtn is not null)
+        {
+            _backStepBtn.Disabled = _currentStep == 0;
+        }
+
+        if (_nextStepBtn is not null && _saveFooterBtn is not null)
+        {
+            bool onLast = _currentStep == StepCount - 1;
+            _nextStepBtn.Visible = !onLast;
+            _saveFooterBtn.Visible = onLast;
+        }
+
+        UpdateStepDefaultPrompt();
+        RefreshHeaderAndControls();
     }
 
     public override void _Process(double delta)
@@ -109,7 +185,7 @@ public partial class CalibrationWizard : Control
             PollAuxCapture(raw);
         }
 
-        // Update live StickOverlay preview
+        // Update persistent live StickOverlay preview
         if (!_inputBridge.UsingKeyboardMouse && raw.Axes.Length > 0)
         {
             StickCommand cmd = _previewProcessor.Process(raw, _workingProfile);
@@ -119,6 +195,23 @@ public partial class CalibrationWizard : Control
         {
             _stickPreview!.UpdateSticks(0.5f, 0f, 0f, 0f);
         }
+    }
+
+    private void UpdateStepDefaultPrompt()
+    {
+        if (_wizardStatusLabel is null)
+        {
+            return;
+        }
+
+        _wizardStatusLabel.Text = _currentStep switch
+        {
+            0 => "STEP 1: CONFIRM YOUR CONTROLLER, RADIO MODE & THROTTLE TYPE, OR CLICK [AUTO-DETECT DEFAULTS].",
+            1 => "STEP 2: RELEASE STICKS TO CENTER AND CLICK [CAPTURE CENTERS], THEN SWEEP FULL STICK DEFLECTION.",
+            2 => "STEP 3: VERIFY OR DETECT EACH STICK AXIS, INVERT DIRECTION IF NEEDED, AND TUNE DEADZONES.",
+            3 => "STEP 4: OPTIONAL — BIND ANALOG CH5–CH8 SWITCHES OR GAMEPAD BUTTONS TO ARM, MODES, TURTLE & RESET.",
+            _ => "STEP 5: TEST BOTH STICKS IN THE LIVE PREVIEW ON THE RIGHT, THEN CLICK [SAVE CALIBRATION].",
+        };
     }
 
     private void UpdateRawAxisMeters(RawInputFrame raw)
@@ -158,7 +251,7 @@ public partial class CalibrationWizard : Control
             RollAxis = _workingProfile.RollAxis with { Center = SafeAxis(_workingProfile.RollAxis.AxisIndex) },
         };
 
-        _wizardStatusLabel!.Text = "CENTERS CAPTURED. STEP 2: CLICK [START SWEEP] AND MOVE BOTH STICKS TO ALL 4 CORNERS.";
+        _wizardStatusLabel!.Text = "CENTERS CAPTURED. NEXT: CLICK [START SWEEP EXTREMES] AND MOVE BOTH STICKS TO ALL 4 CORNERS.";
         RefreshHeaderAndControls();
     }
 
@@ -180,7 +273,8 @@ public partial class CalibrationWizard : Control
             }
 
             _sweepingExtremes = true;
-            _wizardStatusLabel!.Text = "SWEEPING... MOVE ALL STICKS FULL DEFLECTION, THEN CLICK [LOCK EXTREMES].";
+            _wizardStatusLabel!.Text = "SWEEPING LIVE... MOVE BOTH STICKS THROUGH FULL DEFLECTION, THEN CLICK [LOCK EXTREMES].";
+            RefreshHeaderAndControls();
         }
         else
         {
@@ -189,7 +283,7 @@ public partial class CalibrationWizard : Control
             ApplySweepToAxis(1);
             ApplySweepToAxis(2);
             ApplySweepToAxis(3);
-            _wizardStatusLabel!.Text = "EXTREMES LOCKED. STEP 3: VERIFY AXES & INVERT FLAGS, OR BIND AUX SWITCHES.";
+            _wizardStatusLabel!.Text = "EXTREMES LOCKED. PROCEED TO [NEXT >] TO VERIFY STICK ASSIGNMENTS.";
             RefreshHeaderAndControls();
         }
     }
@@ -269,7 +363,7 @@ public partial class CalibrationWizard : Control
             AxisCalibration cur = GetSlotCalibration(_detectingStickSlot);
             SetSlotCalibration(_detectingStickSlot, cur with { AxisIndex = bestIdx });
             _detectingStickSlot = -1;
-            _wizardStatusLabel!.Text = $"ASSIGNED AXIS {bestIdx}. CHECK LIVE STICK PREVIEW BELOW!";
+            _wizardStatusLabel!.Text = $"ASSIGNED AXIS {bestIdx}. CHECK THE LIVE STICK PREVIEW ON THE RIGHT.";
             RefreshHeaderAndControls();
         }
     }
@@ -299,7 +393,6 @@ public partial class CalibrationWizard : Control
 
     private void PollAuxCapture(RawInputFrame raw)
     {
-        // Check digital buttons first
         int btnLen = Math.Min(raw.Buttons.Length, _captureBaselineButtons.Length);
         for (int b = 0; b < btnLen; b++)
         {
@@ -314,7 +407,6 @@ public partial class CalibrationWizard : Control
             }
         }
 
-        // Check analog axes (EdgeTX/OpenTX Ch5..Ch8)
         int axisLen = Math.Min(raw.Axes.Length, _detectBaselineAxes.Length);
         for (int a = 0; a < axisLen; a++)
         {
@@ -367,7 +459,6 @@ public partial class CalibrationWizard : Control
     private void OnSelectRadioMode(RadioMode mode)
     {
         _workingProfile = _workingProfile.ApplyRadioMode(mode);
-        // Preserve clean zero throttle deadzone in FullRange mode
         if (_workingProfile.ThrottleMode == ThrottleMode.FullRange)
         {
             _workingProfile = _workingProfile with
@@ -381,7 +472,6 @@ public partial class CalibrationWizard : Control
 
     private void OnSelectThrottleMode(ThrottleMode mode)
     {
-        // Keep ThrottleAxis.Deadzone == 0f by default when ThrottleMode == FullRange
         float defaultDeadzone = mode == ThrottleMode.FullRange ? 0f : 0.05f;
         _workingProfile = _workingProfile with
         {
@@ -416,7 +506,7 @@ public partial class CalibrationWizard : Control
             };
         }
 
-        _wizardStatusLabel!.Text = "AUTO-DETECTED DEFAULT PROFILE APPLIED. VERIFY LIVE STICK OVERLAY AND CLICK [SAVE CALIBRATION].";
+        _wizardStatusLabel!.Text = "AUTO-DETECTED DEFAULT PROFILE APPLIED. PROCEED THROUGH STEPS OR SAVE ON STEP 5.";
         RefreshHeaderAndControls();
     }
 
@@ -437,20 +527,25 @@ public partial class CalibrationWizard : Control
         _suppressUiEvents = true;
 
         string devName = _inputBridge?.ActiveDeviceName ?? "Keyboard + Mouse";
-        _deviceNameLabel!.Text = devName.ToUpperInvariant();
-
+        string devUpper = devName.ToUpperInvariant();
         string kindLabel = _workingProfile.Kind switch
         {
             ControllerKind.FpvRadioHid => "FPV RADIO HID",
             ControllerKind.DualShockGamepad => "DUALSHOCK / GAMEPAD",
-            _ => "KEYBOARD + MOUSE",
+            _ => "NO USB RADIO DETECTED — FALLBACK MODE",
         };
+        Color kindColor = _workingProfile.Kind == ControllerKind.FpvRadioHid
+            ? BmwMotorsportStyle.SemanticSuccess
+            : (_workingProfile.Kind == ControllerKind.DualShockGamepad
+                ? BmwMotorsportStyle.MBlueDark
+                : BmwMotorsportStyle.MutedText);
+
+        _deviceNameLabel!.Text = devUpper;
         _deviceKindBadge!.Text = kindLabel;
-        _deviceKindBadge.AddThemeColorOverride(
-            "font_color",
-            _workingProfile.Kind == ControllerKind.FpvRadioHid
-                ? BmwMotorsportStyle.SemanticSuccess
-                : BmwMotorsportStyle.MBlueDark);
+        _deviceKindBadge.AddThemeColorOverride("font_color", kindColor);
+        _headerDeviceSummary!.Text = _workingProfile.Kind == ControllerKind.KeyboardMouse
+            ? devUpper
+            : $"{devUpper}  ·  {kindLabel}";
 
         for (int i = 0; i < 4; i++)
         {
@@ -462,6 +557,17 @@ public partial class CalibrationWizard : Control
         BmwMotorsportStyle.ApplyChipSelectedStyle(_fullRangeChip!, fullRange);
         BmwMotorsportStyle.ApplyChipSelectedStyle(_springCenterChip!, !fullRange);
 
+        // Step 2 readouts
+        _centerReadoutLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"CENTERS: THR {_workingProfile.ThrottleAxis.Center:+0.00;-0.00;0.00}  ·  YAW {_workingProfile.YawAxis.Center:+0.00;-0.00;0.00}  ·  PIT {_workingProfile.PitchAxis.Center:+0.00;-0.00;0.00}  ·  ROL {_workingProfile.RollAxis.Center:+0.00;-0.00;0.00}");
+        _sweepReadoutLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"RANGES: THR [{_workingProfile.ThrottleAxis.Min:0.00}..{_workingProfile.ThrottleAxis.Max:0.00}]  ·  ROL [{_workingProfile.RollAxis.Min:0.00}..{_workingProfile.RollAxis.Max:0.00}]");
+        _sweepToggleBtn!.Text = _sweepingExtremes ? "LOCK EXTREMES (SWEEPING...)" : "START SWEEP EXTREMES";
+        BmwMotorsportStyle.ApplyChipSelectedStyle(_sweepToggleBtn, _sweepingExtremes);
+
+        // Step 3 axis rows
         for (int s = 0; s < 4; s++)
         {
             AxisCalibration cal = GetSlotCalibration(s);
@@ -471,12 +577,28 @@ public partial class CalibrationWizard : Control
             _assignDeadzoneLabels[s].Text = cal.Deadzone.ToString("0.00", CultureInfo.InvariantCulture);
         }
 
+        // Step 4 AUX rows
         AuxBindings aux = _workingProfile.Aux ?? new AuxBindings();
         _auxArmLabel!.Text = FormatAux(aux.Arm);
         _auxAngleLabel!.Text = FormatAux(aux.ModeAngle);
         _auxHorizonLabel!.Text = FormatAux(aux.ModeHorizon);
         _auxTurtleLabel!.Text = FormatAux(aux.Turtle);
         _auxResetLabel!.Text = FormatAux(aux.Reset);
+
+        // Step 5 summary
+        int boundAuxCount = 0;
+        if (aux.Arm?.IsEnabled == true) boundAuxCount++;
+        if (aux.ModeAngle?.IsEnabled == true) boundAuxCount++;
+        if (aux.ModeHorizon?.IsEnabled == true) boundAuxCount++;
+        if (aux.Turtle?.IsEnabled == true) boundAuxCount++;
+        if (aux.Reset?.IsEnabled == true) boundAuxCount++;
+
+        _summaryTextLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"CONTROLLER:   {devName.ToUpperInvariant()} ({kindLabel})\n" +
+            $"RADIO MODE:   MODE {(int)_workingProfile.RadioMode}   ·   THROTTLE: {(fullRange ? "FULL RANGE (-1..+1)" : "SPRING-CENTER ZERO")}\n" +
+            $"STICK AXES:   THR AX {_workingProfile.ThrottleAxis.AxisIndex}  |  YAW AX {_workingProfile.YawAxis.AxisIndex}  |  PIT AX {_workingProfile.PitchAxis.AxisIndex}  |  ROL AX {_workingProfile.RollAxis.AxisIndex}\n" +
+            $"AUX SWITCHES: {boundAuxCount} OF 5 BOUND");
 
         _suppressUiEvents = false;
     }
@@ -527,21 +649,16 @@ public partial class CalibrationWizard : Control
 
         AddChild(BmwMotorsportStyle.CreateScrimOverlay());
 
-        var margin = new MarginContainer();
-        BmwMotorsportStyle.SetFullRect(margin);
-        margin.AddThemeConstantOverride("margin_left", 48);
-        margin.AddThemeConstantOverride("margin_right", 48);
-        margin.AddThemeConstantOverride("margin_top", 24);
-        margin.AddThemeConstantOverride("margin_bottom", 24);
-        AddChild(margin);
+        var center = new CenterContainer();
+        BmwMotorsportStyle.SetFullRect(center);
+        AddChild(center);
 
         var wrapper = new VBoxContainer
         {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(1020f, 590f),
         };
         wrapper.AddThemeConstantOverride("separation", 0);
-        margin.AddChild(wrapper);
+        center.AddChild(wrapper);
 
         wrapper.AddChild(BmwMotorsportStyle.CreateTricolorStripe(4f));
 
@@ -552,7 +669,7 @@ public partial class CalibrationWizard : Control
         };
         card.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 20, 16));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 18));
         wrapper.AddChild(card);
 
         var rootCol = new VBoxContainer
@@ -560,7 +677,7 @@ public partial class CalibrationWizard : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        rootCol.AddThemeConstantOverride("separation", 10);
+        rootCol.AddThemeConstantOverride("separation", 12);
         card.AddChild(rootCol);
 
         // Header
@@ -568,101 +685,105 @@ public partial class CalibrationWizard : Control
         headerRow.AddThemeConstantOverride("separation", 12);
         rootCol.AddChild(headerRow);
 
-        var titleCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        titleCol.AddThemeConstantOverride("separation", 2);
-        headerRow.AddChild(titleCol);
+        var title = BmwMotorsportStyle.CreateHeadingLabel("CONTROLLER CALIBRATION", 24, BmwMotorsportStyle.InkWhite);
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        headerRow.AddChild(title);
 
-        titleCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("CONTROLLER CALIBRATION WIZARD", 22, BmwMotorsportStyle.InkWhite));
-        var devRow = new HBoxContainer();
-        devRow.AddThemeConstantOverride("separation", 10);
-        titleCol.AddChild(devRow);
-        _deviceNameLabel = BmwMotorsportStyle.CreateMonoLabel("KEYBOARD + MOUSE", 12, BmwMotorsportStyle.BodyText);
-        _deviceKindBadge = BmwMotorsportStyle.CreateHeadingLabel("KEYBOARD + MOUSE", 11, BmwMotorsportStyle.MBlueDark);
-        devRow.AddChild(_deviceNameLabel);
-        devRow.AddChild(_deviceKindBadge);
+        _headerDeviceSummary = BmwMotorsportStyle.CreateMonoLabel("KEYBOARD + MOUSE", 12, BmwMotorsportStyle.BodyText, HorizontalAlignment.Right);
+        headerRow.AddChild(_headerDeviceSummary);
 
-        var refreshBtn = BmwMotorsportStyle.CreateSecondaryButton("REFRESH", () =>
+        // Top 5-step progress bar (clickable pills)
+        var stepBar = new HBoxContainer();
+        stepBar.AddThemeConstantOverride("separation", 6);
+        rootCol.AddChild(stepBar);
+
+        for (int i = 0; i < StepCount; i++)
         {
-            _inputBridge?.RefreshConnectedControllers();
-            if (_inputBridge is not null)
+            int idx = i;
+            var pill = new Button
             {
-                _workingProfile = _inputBridge.ActiveProfile;
-                RefreshHeaderAndControls();
-            }
-        }, 36f);
-        headerRow.AddChild(refreshBtn);
-
-        var autoBtn = BmwMotorsportStyle.CreateSecondaryButton("AUTO-DETECT DEFAULTS", OnAutoDetectDefaults, 36f);
-        headerRow.AddChild(autoBtn);
-
-        var saveBtn = BmwMotorsportStyle.CreatePrimaryButton("SAVE CALIBRATION", OnSaveCalibration, 36f);
-        headerRow.AddChild(saveBtn);
-
-        var closeBtn = BmwMotorsportStyle.CreateSecondaryButton("CLOSE", () => Closed?.Invoke(), 36f);
-        headerRow.AddChild(closeBtn);
-
-        // Status guide strip
-        var statusBar = new PanelContainer();
-        statusBar.AddThemeStyleboxOverride(
-            "panel",
-            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueDark, 12, 6));
-        _wizardStatusLabel = BmwMotorsportStyle.CreateMonoLabel("READY", 11, BmwMotorsportStyle.InkWhite);
-        statusBar.AddChild(_wizardStatusLabel);
-        rootCol.AddChild(statusBar);
-
-        // Mode & Throttle Row
-        var modeRow = new HBoxContainer();
-        modeRow.AddThemeConstantOverride("separation", 8);
-        rootCol.AddChild(modeRow);
-
-        modeRow.AddChild(BmwMotorsportStyle.CreateHeadingLabel("RADIO MODE", 11, BmwMotorsportStyle.BodyText));
-        for (int i = 0; i < 4; i++)
-        {
-            RadioMode mode = (RadioMode)(i + 1);
-            _radioModeChips[i] = BmwMotorsportStyle.CreateSelectableChip($"MODE {i + 1}", i == 1, () => OnSelectRadioMode(mode), 30f);
-            modeRow.AddChild(_radioModeChips[i]);
+                Text = StepTitles[i],
+                CustomMinimumSize = new Vector2(0f, 38f),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                FocusMode = FocusModeEnum.All,
+            };
+            pill.Pressed += () => SelectStep(idx);
+            _stepPillButtons[i] = pill;
+            stepBar.AddChild(pill);
         }
 
-        var spacer = new Control { CustomMinimumSize = new Vector2(18f, 0f) };
-        modeRow.AddChild(spacer);
-
-        modeRow.AddChild(BmwMotorsportStyle.CreateHeadingLabel("THROTTLE", 11, BmwMotorsportStyle.BodyText));
-        _fullRangeChip = BmwMotorsportStyle.CreateSelectableChip("FULL RANGE (-1..+1)", true, () => OnSelectThrottleMode(ThrottleMode.FullRange), 30f);
-        _springCenterChip = BmwMotorsportStyle.CreateSelectableChip("SPRING-CENTER ZERO (DS4/DS5)", false, () => OnSelectThrottleMode(ThrottleMode.SpringCenterZero), 30f);
-        modeRow.AddChild(_fullRangeChip);
-        modeRow.AddChild(_springCenterChip);
-
-        // Main Split: Left Raw Axes + Stick Preview | Right Guided Steps + Assignments + AUX
+        // Main Split: Left Active Step Content (~660px) | Right Persistent Live Monitor (280px)
         var split = new HBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        split.AddThemeConstantOverride("separation", 14);
+        split.AddThemeConstantOverride("separation", 18);
         rootCol.AddChild(split);
 
-        // LEFT: Raw Axes + Stick Preview
-        var leftPanel = new PanelContainer
+        // LEFT: Status banner + Active Step Page ONLY
+        var leftMain = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(310f, 0f),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        leftPanel.AddThemeStyleboxOverride(
+        leftMain.AddThemeConstantOverride("separation", 14);
+        split.AddChild(leftMain);
+
+        var statusBar = new PanelContainer();
+        statusBar.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueDark, 14, 9));
+        _wizardStatusLabel = BmwMotorsportStyle.CreateMonoLabel("READY", 12, BmwMotorsportStyle.InkWhite);
+        _wizardStatusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        statusBar.AddChild(_wizardStatusLabel);
+        leftMain.AddChild(statusBar);
+
+        var stepHost = new Control
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        leftMain.AddChild(stepHost);
+
+        _stepPages[0] = BuildStep1ControllerPage();
+        _stepPages[1] = BuildStep2CenterSweepPage();
+        _stepPages[2] = BuildStep3AssignSticksPage();
+        _stepPages[3] = BuildStep4AuxSwitchesPage();
+        _stepPages[4] = BuildStep5VerifySavePage();
+
+        foreach (Control page in _stepPages)
+        {
+            BmwMotorsportStyle.SetFullRect(page);
+            stepHost.AddChild(page);
+        }
+
+        // RIGHT: Persistent 280px Live Raw Axes + Live StickOverlay Verification
+        var rightPanel = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(280f, 0f),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        rightPanel.AddThemeStyleboxOverride(
             "panel",
             BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 14, 12));
-        split.AddChild(leftPanel);
+        split.AddChild(rightPanel);
 
-        var leftCol = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        leftCol.AddThemeConstantOverride("separation", 6);
-        leftPanel.AddChild(leftCol);
+        var rightCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        rightCol.AddThemeConstantOverride("separation", 6);
+        rightPanel.AddChild(rightCol);
 
-        leftCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("LIVE RAW AXES (0..7)", 12, BmwMotorsportStyle.BodyText));
+        rightCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("LIVE RAW AXES (0..7)", 12, BmwMotorsportStyle.BodyText));
 
         for (int i = 0; i < VisibleAxisCount; i++)
         {
             var axRow = new HBoxContainer();
-            axRow.AddThemeConstantOverride("separation", 8);
-            leftCol.AddChild(axRow);
+            axRow.AddThemeConstantOverride("separation", 6);
+            rightCol.AddChild(axRow);
 
             var lbl = BmwMotorsportStyle.CreateMonoLabel($"AX {i}", 11, BmwMotorsportStyle.MutedText);
             lbl.CustomMinimumSize = new Vector2(36f, 0f);
@@ -674,7 +795,7 @@ public partial class CalibrationWizard : Control
                 MaxValue = 100,
                 Value = 50,
                 ShowPercentage = false,
-                CustomMinimumSize = new Vector2(0f, 14f),
+                CustomMinimumSize = new Vector2(0f, 13f),
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
@@ -682,79 +803,238 @@ public partial class CalibrationWizard : Control
             axRow.AddChild(bar);
 
             var valLbl = BmwMotorsportStyle.CreateMonoLabel(" 0.00", 11, BmwMotorsportStyle.InkWhite, HorizontalAlignment.Right);
-            valLbl.CustomMinimumSize = new Vector2(46f, 0f);
+            valLbl.CustomMinimumSize = new Vector2(44f, 0f);
             _axisValLabels[i] = valLbl;
             axRow.AddChild(valLbl);
         }
 
-        leftCol.AddChild(new HSeparator());
-        leftCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("LIVE STICK VERIFICATION", 12, BmwMotorsportStyle.BodyText));
+        rightCol.AddChild(new HSeparator());
+        rightCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("LIVE STICK VERIFICATION", 12, BmwMotorsportStyle.BodyText));
 
         var previewCenter = new CenterContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        leftCol.AddChild(previewCenter);
+        rightCol.AddChild(previewCenter);
         _stickPreview = new StickOverlay
         {
             BoxSize = 86f,
-            BoxGap = 20f,
+            BoxGap = 18f,
             ShowLabels = true,
         };
         previewCenter.AddChild(_stickPreview);
 
-        // RIGHT: Guided Steps + Axis Assignment + AUX
-        var rightScroll = new ScrollContainer
+        rootCol.AddChild(new HSeparator());
+
+        // Footer Navigation Row: CLOSE on left | < BACK + NEXT > / SAVE CALIBRATION on right
+        var footerRow = new HBoxContainer();
+        footerRow.AddThemeConstantOverride("separation", 10);
+        rootCol.AddChild(footerRow);
+
+        Button closeBtn = BmwMotorsportStyle.CreateSecondaryButton("CLOSE", () => Closed?.Invoke(), 42f);
+        closeBtn.CustomMinimumSize = new Vector2(120f, 42f);
+        footerRow.AddChild(closeBtn);
+
+        footerRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+
+        _backStepBtn = BmwMotorsportStyle.CreateSecondaryButton("< BACK", () => SelectStep(_currentStep - 1), 42f);
+        _backStepBtn.CustomMinimumSize = new Vector2(130f, 42f);
+        footerRow.AddChild(_backStepBtn);
+
+        _nextStepBtn = BmwMotorsportStyle.CreatePrimaryButton("NEXT >", () => SelectStep(_currentStep + 1), 42f);
+        _nextStepBtn.CustomMinimumSize = new Vector2(150f, 42f);
+        _nextStepBtn.Alignment = HorizontalAlignment.Center;
+        footerRow.AddChild(_nextStepBtn);
+
+        _saveFooterBtn = BmwMotorsportStyle.CreatePrimaryButton("SAVE CALIBRATION", OnSaveCalibration, 42f);
+        _saveFooterBtn.CustomMinimumSize = new Vector2(210f, 42f);
+        _saveFooterBtn.Alignment = HorizontalAlignment.Center;
+        _saveFooterBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 16, 10));
+        _saveFooterBtn.Visible = false;
+        footerRow.AddChild(_saveFooterBtn);
+
+        SelectStep(0);
+    }
+
+    private Control BuildStep1ControllerPage()
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 16);
+
+        // Detected Device Card
+        var devCard = new PanelContainer();
+        devCard.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 18, 14));
+        col.AddChild(devCard);
+
+        var devRow = new HBoxContainer();
+        devRow.AddThemeConstantOverride("separation", 12);
+        devCard.AddChild(devRow);
+
+        var devInfo = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        devInfo.AddThemeConstantOverride("separation", 4);
+        devRow.AddChild(devInfo);
+
+        devInfo.AddChild(BmwMotorsportStyle.CreateHeadingLabel("DETECTED INPUT DEVICE", 11, BmwMotorsportStyle.MutedText));
+        _deviceNameLabel = BmwMotorsportStyle.CreateHeadingLabel("KEYBOARD + MOUSE", 18, BmwMotorsportStyle.InkWhite);
+        _deviceKindBadge = BmwMotorsportStyle.CreateHeadingLabel("KEYBOARD + MOUSE", 12, BmwMotorsportStyle.MBlueDark);
+        devInfo.AddChild(_deviceNameLabel);
+        devInfo.AddChild(_deviceKindBadge);
+
+        var btnCol = new HBoxContainer
         {
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
         };
-        split.AddChild(rightScroll);
+        btnCol.AddThemeConstantOverride("separation", 8);
+        devRow.AddChild(btnCol);
 
-        var rightCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        rightCol.AddThemeConstantOverride("separation", 10);
-        rightScroll.AddChild(rightCol);
+        Button refreshBtn = BmwMotorsportStyle.CreateSecondaryButton("REFRESH", () =>
+        {
+            _inputBridge?.RefreshConnectedControllers();
+            if (_inputBridge is not null)
+            {
+                _workingProfile = _inputBridge.ActiveProfile;
+                RefreshHeaderAndControls();
+            }
+        }, 40f);
+        btnCol.AddChild(refreshBtn);
 
-        // Step 1 & 2 buttons
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("1. CENTER STICKS   /   2. SWEEP EXTREMES"));
-        var stepBtnRow = new HBoxContainer();
-        stepBtnRow.AddThemeConstantOverride("separation", 8);
-        rightCol.AddChild(stepBtnRow);
+        Button autoBtn = BmwMotorsportStyle.CreateSecondaryButton("AUTO-DETECT DEFAULTS", OnAutoDetectDefaults, 40f);
+        btnCol.AddChild(autoBtn);
 
-        var centerBtn = BmwMotorsportStyle.CreateSecondaryButton("1. CAPTURE CENTERS", OnCaptureCenters, 34f);
-        centerBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var sweepBtn = BmwMotorsportStyle.CreateSecondaryButton("2. START / LOCK SWEEP EXTREMES", OnToggleSweepExtremes, 34f);
-        sweepBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        stepBtnRow.AddChild(centerBtn);
-        stepBtnRow.AddChild(sweepBtn);
+        // Radio Mode
+        var modeBox = new VBoxContainer();
+        modeBox.AddThemeConstantOverride("separation", 8);
+        col.AddChild(modeBox);
+        modeBox.AddChild(BmwMotorsportStyle.CreateSectionHeader("RADIO STICK MODE (STANDARD FPV = MODE 2)", 13));
 
-        // Step 3: Axis Assignment
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("3. ASSIGN THR / YAW / PITCH / ROLL + INVERT & DEADZONE"));
+        var modeRow = new HBoxContainer();
+        modeRow.AddThemeConstantOverride("separation", 8);
+        modeBox.AddChild(modeRow);
+        for (int i = 0; i < 4; i++)
+        {
+            RadioMode mode = (RadioMode)(i + 1);
+            _radioModeChips[i] = BmwMotorsportStyle.CreateSelectableChip($"MODE {i + 1}", i == 1, () => OnSelectRadioMode(mode), 42f);
+            _radioModeChips[i].SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            modeRow.AddChild(_radioModeChips[i]);
+        }
+
+        // Throttle Mode
+        var thrBox = new VBoxContainer();
+        thrBox.AddThemeConstantOverride("separation", 8);
+        col.AddChild(thrBox);
+        thrBox.AddChild(BmwMotorsportStyle.CreateSectionHeader("THROTTLE STICK MECHANISM", 13));
+
+        var thrRow = new HBoxContainer();
+        thrRow.AddThemeConstantOverride("separation", 10);
+        thrBox.AddChild(thrRow);
+
+        _fullRangeChip = BmwMotorsportStyle.CreateSelectableChip("FULL RANGE (-1..+1)  ·  FPV RADIO", true, () => OnSelectThrottleMode(ThrottleMode.FullRange), 44f);
+        _springCenterChip = BmwMotorsportStyle.CreateSelectableChip("SPRING-CENTER ZERO  ·  DS4 / DS5 / XBOX", false, () => OnSelectThrottleMode(ThrottleMode.SpringCenterZero), 44f);
+        _fullRangeChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _springCenterChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        thrRow.AddChild(_fullRangeChip);
+        thrRow.AddChild(_springCenterChip);
+
+        return col;
+    }
+
+    private Control BuildStep2CenterSweepPage()
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 16);
+
+        // Card A: Capture Centers
+        var centerCard = new PanelContainer();
+        centerCard.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 18, 16));
+        col.AddChild(centerCard);
+
+        var centerCol = new VBoxContainer();
+        centerCol.AddThemeConstantOverride("separation", 10);
+        centerCard.AddChild(centerCol);
+
+        centerCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("A. CAPTURE STICK CENTERS", 15, BmwMotorsportStyle.InkWhite));
+        var centerDesc = BmwMotorsportStyle.CreateSubtleLabel(
+            "Release Pitch, Roll, and Yaw sticks to their natural neutral center, then click Capture Centers.",
+            13,
+            BmwMotorsportStyle.BodyText);
+        centerDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        centerCol.AddChild(centerDesc);
+
+        Button captureBtn = BmwMotorsportStyle.CreatePrimaryButton("CAPTURE CENTERS", OnCaptureCenters, 44f);
+        captureBtn.Alignment = HorizontalAlignment.Center;
+        centerCol.AddChild(captureBtn);
+
+        _centerReadoutLabel = BmwMotorsportStyle.CreateMonoLabel("CENTERS: --", 12, BmwMotorsportStyle.MutedText);
+        centerCol.AddChild(_centerReadoutLabel);
+
+        // Card B: Sweep Extremes
+        var sweepCard = new PanelContainer();
+        sweepCard.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 18, 16));
+        col.AddChild(sweepCard);
+
+        var sweepCol = new VBoxContainer();
+        sweepCol.AddThemeConstantOverride("separation", 10);
+        sweepCard.AddChild(sweepCol);
+
+        sweepCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("B. SWEEP STICK EXTREMES", 15, BmwMotorsportStyle.InkWhite));
+        var sweepDesc = BmwMotorsportStyle.CreateSubtleLabel(
+            "Click Start Sweep, stir both gimbals fully into all 4 corners, then click Lock Extremes.",
+            13,
+            BmwMotorsportStyle.BodyText);
+        sweepDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        sweepCol.AddChild(sweepDesc);
+
+        _sweepToggleBtn = BmwMotorsportStyle.CreateSelectableChip("START SWEEP EXTREMES", false, OnToggleSweepExtremes, 44f);
+        sweepCol.AddChild(_sweepToggleBtn);
+
+        _sweepReadoutLabel = BmwMotorsportStyle.CreateMonoLabel("RANGES: --", 12, BmwMotorsportStyle.MutedText);
+        sweepCol.AddChild(_sweepReadoutLabel);
+
+        return col;
+    }
+
+    private Control BuildStep3AssignSticksPage()
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 12);
+
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("ASSIGN THROTTLE / YAW / PITCH / ROLL + INVERT & DEADZONE", 13));
 
         string[] slotNames = ["THROTTLE", "YAW", "PITCH", "ROLL"];
         for (int s = 0; s < 4; s++)
         {
             int slot = s;
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 8);
-            rightCol.AddChild(row);
+            var rowCard = new PanelContainer();
+            rowCard.AddThemeStyleboxOverride(
+                "panel",
+                BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 14, 10));
+            col.AddChild(rowCard);
 
-            var nameLbl = BmwMotorsportStyle.CreateHeadingLabel(slotNames[s], 12, BmwMotorsportStyle.InkWhite);
-            nameLbl.CustomMinimumSize = new Vector2(82f, 0f);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 10);
+            rowCard.AddChild(row);
+
+            var nameLbl = BmwMotorsportStyle.CreateHeadingLabel(slotNames[s], 14, BmwMotorsportStyle.InkWhite);
+            nameLbl.CustomMinimumSize = new Vector2(92f, 0f);
             row.AddChild(nameLbl);
 
-            var prevAx = BmwMotorsportStyle.CreateSecondaryButton("-", () => CycleAxisIndex(slot, -1), 28f);
-            prevAx.CustomMinimumSize = new Vector2(28f, 28f);
+            var prevAx = BmwMotorsportStyle.CreateSecondaryButton("-", () => CycleAxisIndex(slot, -1), 34f);
+            prevAx.CustomMinimumSize = new Vector2(34f, 34f);
             row.AddChild(prevAx);
 
-            var axLbl = BmwMotorsportStyle.CreateMonoLabel("AX 0", 12, BmwMotorsportStyle.InkWhite, HorizontalAlignment.Center);
-            axLbl.CustomMinimumSize = new Vector2(44f, 0f);
+            var axLbl = BmwMotorsportStyle.CreateMonoLabel("AX 0", 13, BmwMotorsportStyle.InkWhite, HorizontalAlignment.Center);
+            axLbl.CustomMinimumSize = new Vector2(48f, 0f);
             _assignAxisLabels[s] = axLbl;
             row.AddChild(axLbl);
 
-            var nextAx = BmwMotorsportStyle.CreateSecondaryButton("+", () => CycleAxisIndex(slot, 1), 28f);
-            nextAx.CustomMinimumSize = new Vector2(28f, 28f);
+            var nextAx = BmwMotorsportStyle.CreateSecondaryButton("+", () => CycleAxisIndex(slot, 1), 34f);
+            nextAx.CustomMinimumSize = new Vector2(34f, 34f);
             row.AddChild(nextAx);
 
-            var detectBtn = BmwMotorsportStyle.CreateSecondaryButton("DETECT", () => BeginDetectAxis(slot), 28f);
+            var detectBtn = BmwMotorsportStyle.CreateSecondaryButton("DETECT", () => BeginDetectAxis(slot), 34f);
             row.AddChild(detectBtn);
 
             var invBox = new CheckBox { Text = "INV" };
@@ -771,8 +1051,7 @@ public partial class CalibrationWizard : Control
             _assignInvertBoxes[s] = invBox;
             row.AddChild(invBox);
 
-            var dzLblPrefix = BmwMotorsportStyle.CreateSubtleLabel("DZ", 11, BmwMotorsportStyle.MutedText);
-            row.AddChild(dzLblPrefix);
+            row.AddChild(BmwMotorsportStyle.CreateSubtleLabel("DZ", 12, BmwMotorsportStyle.MutedText));
 
             var dzSlider = new HSlider
             {
@@ -782,8 +1061,8 @@ public partial class CalibrationWizard : Control
                 SizeFlagsHorizontal = SizeFlags.ExpandFill,
                 SizeFlagsVertical = SizeFlags.ShrinkCenter,
             };
-            var dzVal = BmwMotorsportStyle.CreateMonoLabel("0.00", 11, BmwMotorsportStyle.BodyText, HorizontalAlignment.Right);
-            dzVal.CustomMinimumSize = new Vector2(36f, 0f);
+            var dzVal = BmwMotorsportStyle.CreateMonoLabel("0.00", 12, BmwMotorsportStyle.BodyText, HorizontalAlignment.Right);
+            dzVal.CustomMinimumSize = new Vector2(40f, 0f);
             dzSlider.ValueChanged += rawVal =>
             {
                 float dz = (float)rawVal;
@@ -802,30 +1081,83 @@ public partial class CalibrationWizard : Control
             row.AddChild(dzVal);
         }
 
-        // Step 4: AUX Switches
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("4. OPTIONAL AUX SWITCHES (ANALOG CH5-CH8 OR BUTTON)"));
-        rightCol.AddChild(CreateAuxRow("ARM SWITCH", AuxSlot.Arm, out _auxArmLabel));
-        rightCol.AddChild(CreateAuxRow("MODE: ANGLE", AuxSlot.ModeAngle, out _auxAngleLabel));
-        rightCol.AddChild(CreateAuxRow("MODE: HORIZON", AuxSlot.ModeHorizon, out _auxHorizonLabel));
-        rightCol.AddChild(CreateAuxRow("TURTLE MODE", AuxSlot.Turtle, out _auxTurtleLabel));
-        rightCol.AddChild(CreateAuxRow("RESET QUAD", AuxSlot.Reset, out _auxResetLabel));
+        return col;
     }
 
-    private HBoxContainer CreateAuxRow(string title, AuxSlot slot, out Label statusLabel)
+    private Control BuildStep4AuxSwitchesPage()
     {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 10);
 
-        var lbl = BmwMotorsportStyle.CreateSubtleLabel(title, 12, BmwMotorsportStyle.BodyText);
-        lbl.CustomMinimumSize = new Vector2(125f, 0f);
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("OPTIONAL AUX SWITCHES (ANALOG CH5–CH8 OR GAMEPAD BUTTONS)", 13));
+
+        col.AddChild(CreateAuxRow("ARM SWITCH", AuxSlot.Arm, out _auxArmLabel));
+        col.AddChild(CreateAuxRow("MODE: ANGLE", AuxSlot.ModeAngle, out _auxAngleLabel));
+        col.AddChild(CreateAuxRow("MODE: HORIZON", AuxSlot.ModeHorizon, out _auxHorizonLabel));
+        col.AddChild(CreateAuxRow("TURTLE MODE", AuxSlot.Turtle, out _auxTurtleLabel));
+        col.AddChild(CreateAuxRow("RESET QUAD", AuxSlot.Reset, out _auxResetLabel));
+
+        col.AddChild(BmwMotorsportStyle.CreateSubtleLabel(
+            "AUX bindings are optional — keyboard shortcuts (R reset, M flight mode, T turtle) remain available anytime.",
+            12,
+            BmwMotorsportStyle.MutedText));
+
+        return col;
+    }
+
+    private Control BuildStep5VerifySavePage()
+    {
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 16);
+
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("CALIBRATION SUMMARY", 13));
+
+        var sumCard = new PanelContainer();
+        sumCard.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderHairline, 1, 18, 16));
+        col.AddChild(sumCard);
+
+        _summaryTextLabel = BmwMotorsportStyle.CreateMonoLabel("", 13, BmwMotorsportStyle.InkWhite);
+        _summaryTextLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        sumCard.AddChild(_summaryTextLabel);
+
+        var verifyNote = new PanelContainer();
+        verifyNote.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.SemanticSuccess, 16, 12));
+        var verifyLbl = BmwMotorsportStyle.CreateSubtleLabel(
+            "Move both sticks now and confirm the Live Stick Verification dots on the right track smoothly in all directions. Click [SAVE CALIBRATION] below to persist to user://calibration.json.",
+            13,
+            BmwMotorsportStyle.BodyText);
+        verifyLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        verifyNote.AddChild(verifyLbl);
+        col.AddChild(verifyNote);
+
+        return col;
+    }
+
+    private PanelContainer CreateAuxRow(string title, AuxSlot slot, out Label statusLabel)
+    {
+        var rowCard = new PanelContainer();
+        rowCard.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 14, 8));
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        rowCard.AddChild(row);
+
+        var lbl = BmwMotorsportStyle.CreateHeadingLabel(title, 13, BmwMotorsportStyle.InkWhite);
+        lbl.CustomMinimumSize = new Vector2(140f, 0f);
         row.AddChild(lbl);
 
-        statusLabel = BmwMotorsportStyle.CreateMonoLabel("UNBOUND", 12, BmwMotorsportStyle.InkWhite);
+        statusLabel = BmwMotorsportStyle.CreateMonoLabel("UNBOUND", 13, BmwMotorsportStyle.BodyText);
         statusLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(statusLabel);
 
-        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CAPTURE", () => BeginCaptureAux(slot), 28f));
-        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CLEAR", () => ClearAux(slot), 28f));
-        return row;
+        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CAPTURE", () => BeginCaptureAux(slot), 32f));
+        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CLEAR", () => ClearAux(slot), 32f));
+        return rowCard;
     }
 }

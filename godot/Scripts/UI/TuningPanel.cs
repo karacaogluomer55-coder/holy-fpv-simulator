@@ -158,8 +158,9 @@ public partial class TuningPanel : Control
                 $"{preset.Name}  {tag}",
                 selected,
                 () => SelectPreset(captured),
-                36f);
+                40f);
             btn.Alignment = HorizontalAlignment.Left;
+            btn.AddThemeFontSizeOverride("font_size", 13);
             _presetListContainer.AddChild(btn);
         }
     }
@@ -459,7 +460,7 @@ public partial class TuningPanel : Control
         };
         mainCard.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 20, 18));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 20));
         frameCol.AddChild(mainCard);
 
         var cardCol = new VBoxContainer
@@ -467,7 +468,7 @@ public partial class TuningPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        cardCol.AddThemeConstantOverride("separation", 12);
+        cardCol.AddThemeConstantOverride("separation", 14);
         mainCard.AddChild(cardCol);
 
         // Top Bar
@@ -475,14 +476,15 @@ public partial class TuningPanel : Control
         cardCol.AddChild(topRow);
 
         var titleCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        titleCol.AddThemeConstantOverride("separation", 2);
+        titleCol.AddThemeConstantOverride("separation", 3);
         topRow.AddChild(titleCol);
-        titleCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("GARAGE & BETAFLIGHT TUNING", 22, BmwMotorsportStyle.InkWhite));
-        _selectedTitleLabel = BmwMotorsportStyle.CreateHeadingLabel("5\" FREESTYLE 6S", 12, BmwMotorsportStyle.BodyText);
+        titleCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("GARAGE & BETAFLIGHT TUNING", 24, BmwMotorsportStyle.InkWhite));
+        _selectedTitleLabel = BmwMotorsportStyle.CreateHeadingLabel("5\" FREESTYLE 6S", 13, BmwMotorsportStyle.MBlueDark);
         titleCol.AddChild(_selectedTitleLabel);
 
-        var closeTopBtn = BmwMotorsportStyle.CreatePrimaryButton("APPLY & CLOSE", ApplyAndClose, 38f);
-        closeTopBtn.CustomMinimumSize = new Vector2(165f, 38f);
+        var closeTopBtn = BmwMotorsportStyle.CreatePrimaryButton("APPLY & CLOSE", ApplyAndClose, 42f);
+        closeTopBtn.CustomMinimumSize = new Vector2(180f, 42f);
+        closeTopBtn.Alignment = HorizontalAlignment.Center;
         topRow.AddChild(closeTopBtn);
 
         cardCol.AddChild(new HSeparator());
@@ -515,7 +517,7 @@ public partial class TuningPanel : Control
         sidebarCol.AddThemeConstantOverride("separation", 8);
         sidebarPanel.AddChild(sidebarCol);
 
-        sidebarCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("AIRFRAME PRESETS", 12, BmwMotorsportStyle.BodyText));
+        sidebarCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("AIRFRAME PRESETS", 13, BmwMotorsportStyle.BodyText));
 
         var listScroll = new ScrollContainer
         {
@@ -576,10 +578,10 @@ public partial class TuningPanel : Control
         _unrankedBanner = new PanelContainer { Visible = false };
         _unrankedBanner.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateAccentLeftBox(new Color(0.18f, 0.14f, 0.04f, 1f), BmwMotorsportStyle.SemanticWarning, 12, 6));
+            BmwMotorsportStyle.CreateAccentLeftBox(new Color(0.18f, 0.14f, 0.04f, 1f), BmwMotorsportStyle.SemanticWarning, 14, 8));
         _unrankedBanner.AddChild(BmwMotorsportStyle.CreateHeadingLabel(
             "CUSTOM PHYSICS — TIME TRIAL UNRANKED",
-            11,
+            13,
             BmwMotorsportStyle.SemanticWarning));
         rightCol.AddChild(_unrankedBanner);
 
@@ -605,12 +607,12 @@ public partial class TuningPanel : Control
         modeRow.AddThemeConstantOverride("separation", 8);
         col.AddChild(modeRow);
 
-        var modeLbl = BmwMotorsportStyle.CreateHeadingLabel("RATE MODEL", 12, BmwMotorsportStyle.BodyText);
-        modeLbl.CustomMinimumSize = new Vector2(120f, 0f);
+        var modeLbl = BmwMotorsportStyle.CreateHeadingLabel("RATE MODEL", 13, BmwMotorsportStyle.BodyText);
+        modeLbl.CustomMinimumSize = new Vector2(126f, 0f);
         modeRow.AddChild(modeLbl);
 
-        _actualRateChip = BmwMotorsportStyle.CreateSelectableChip("ACTUAL RATES", true, () => SetRateType(RateType.Actual));
-        _bfRateChip = BmwMotorsportStyle.CreateSelectableChip("BETAFLIGHT RATES", false, () => SetRateType(RateType.Betaflight));
+        _actualRateChip = BmwMotorsportStyle.CreateSelectableChip("ACTUAL RATES", true, () => SetRateType(RateType.Actual), 38f);
+        _bfRateChip = BmwMotorsportStyle.CreateSelectableChip("BETAFLIGHT RATES", false, () => SetRateType(RateType.Betaflight), 38f);
         modeRow.AddChild(_actualRateChip);
         modeRow.AddChild(_bfRateChip);
 
@@ -753,10 +755,12 @@ public partial class TuningPanel : Control
             v => MutatePreset(p => p with { CameraFovDeg = v }),
             out _camFovSlider, out _));
 
-        col.AddChild(BmwMotorsportStyle.CreateSubtleLabel(
+        var infoLbl = BmwMotorsportStyle.CreateSubtleLabel(
             "Changing Rates, PIDs, or Camera Uptilt/FOV keeps Stock presets RANKED for Time Trial leaderboards. Modifying Weight or Thrust Scale marks runs UNRANKED.",
-            12,
-            BmwMotorsportStyle.MutedText));
+            13,
+            BmwMotorsportStyle.BodyText);
+        infoLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(infoLbl);
 
         return scroll;
     }
@@ -833,14 +837,14 @@ public partial class TuningPanel : Control
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        margin.AddThemeConstantOverride("margin_left", 6);
-        margin.AddThemeConstantOverride("margin_right", 10);
-        margin.AddThemeConstantOverride("margin_top", 6);
-        margin.AddThemeConstantOverride("margin_bottom", 6);
+        margin.AddThemeConstantOverride("margin_left", 10);
+        margin.AddThemeConstantOverride("margin_right", 14);
+        margin.AddThemeConstantOverride("margin_top", 10);
+        margin.AddThemeConstantOverride("margin_bottom", 10);
         scroll.AddChild(margin);
 
         content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        content.AddThemeConstantOverride("separation", 8);
+        content.AddThemeConstantOverride("separation", 11);
         margin.AddChild(content);
 
         return scroll;

@@ -25,8 +25,10 @@ public sealed record SimSettings
     public WindPreset WindPreset { get; init; } = WindPreset.LightBreeze;
     public VideoFeedMode VideoMode { get; init; } = VideoFeedMode.AnalogVtx;
     public float AnalogStaticScale { get; init; } = 1.0f;
+    public bool AnalogGoggleMask { get; init; } = true;
 
     public bool FisheyeEnabled { get; init; } = true;
+    public bool SunGlareEnabled { get; init; } = true;
     public bool VSyncEnabled { get; init; } = false;
 
     public float MasterVolume { get; init; } = 0.85f;
@@ -39,14 +41,23 @@ public sealed record SimSettings
 }
 
 /// <summary>
-/// Forward+ Graphics quality (Low/Medium/High/Ultra), Time of Day (Golden Hour / Overcast Wet / Night Neon),
-/// FPV Video Feed (Analog 5.8G / Digital HD / Clean + Static Scale), lens shader, VSync,
-/// procedural audio mixer volumes, and KBM mouse sensitivity settings persisted to user://settings.json.
+/// Clean left-rail 5-tab Settings modal (Display &amp; Quality, Goggle &amp; Video, World &amp; Wind, Audio, Controls)
+/// persisted to user://settings.json. Fits 1280x720 with generous breathing room and zero scrollbars.
 /// </summary>
 public partial class SettingsPanel : Control
 {
     public event Action<SimSettings>? SettingsChanged;
+    public event Action? CalibrationRequested;
     public event Action? Closed;
+
+    private static readonly string[] TabTitles =
+    [
+        "DISPLAY & QUALITY",
+        "GOGGLE & VIDEO",
+        "WORLD & WIND",
+        "AUDIO",
+        "CONTROLS",
+    ];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -57,38 +68,48 @@ public partial class SettingsPanel : Control
 
     private SimSettings _settings = new();
     private string _settingsPath = string.Empty;
+    private int _activeTabIndex;
 
+    private readonly Button[] _railButtons = new Button[5];
+    private readonly Control[] _tabPages = new Control[5];
+    private Label? _activeTabBadge;
+
+    // Tab 0: Display & Quality
     private Button? _lowChip;
     private Button? _medChip;
     private Button? _highChip;
     private Button? _ultraChip;
     private Label? _presetDescLabel;
-
     private Button? _nativeScaleChip;
     private Button? _fsr80Chip;
     private Button? _fsr67Chip;
+    private CheckButton? _vsyncToggle;
 
-    private Button? _goldenChip;
-    private Button? _overcastChip;
-    private Button? _nightChip;
-
-    private Button? _windCalmChip;
-    private Button? _windBreezeChip;
-    private Button? _windGustyChip;
-
+    // Tab 1: Goggle & Video
     private Button? _analogChip;
     private Button? _digitalChip;
     private Button? _cleanChip;
     private HSlider? _analogStaticSlider;
-
+    private CheckButton? _analogMaskToggle;
     private CheckButton? _fisheyeToggle;
-    private CheckButton? _vsyncToggle;
+    private CheckButton? _sunGlareToggle;
 
+    // Tab 2: World & Wind
+    private Button? _goldenChip;
+    private Button? _overcastChip;
+    private Button? _nightChip;
+    private Label? _todDescLabel;
+    private Button? _windCalmChip;
+    private Button? _windBreezeChip;
+    private Button? _windGustyChip;
+
+    // Tab 3: Audio
     private HSlider? _masterSlider;
     private HSlider? _motorSlider;
     private HSlider? _windSlider;
     private HSlider? _sfxSlider;
 
+    // Tab 4: Controls
     private HSlider? _mouseSensSlider;
     private CheckButton? _invertPitchToggle;
 
@@ -97,9 +118,29 @@ public partial class SettingsPanel : Control
 
     public SimSettings CurrentSettings => _settings;
 
+    public int ActiveTabIndex => _activeTabIndex;
+
     public override void _Ready()
     {
         EnsureBuilt();
+    }
+
+    public void SelectTab(int index)
+    {
+        EnsureBuilt();
+        _activeTabIndex = Math.Clamp(index, 0, TabTitles.Length - 1);
+
+        for (int i = 0; i < TabTitles.Length; i++)
+        {
+            bool active = i == _activeTabIndex;
+            BmwMotorsportStyle.ApplyLeftRailTabStyle(_railButtons[i], active);
+            _tabPages[i].Visible = active;
+        }
+
+        if (_activeTabBadge is not null)
+        {
+            _activeTabBadge.Text = TabTitles[_activeTabIndex];
+        }
     }
 
     public SimSettings LoadFromDisk()
@@ -238,7 +279,6 @@ public partial class SettingsPanel : Control
             Viewport.ScreenSpaceAAEnum ssaa = settings.GraphicsPreset == GraphicsQualityPreset.Low
                 ? Viewport.ScreenSpaceAAEnum.Disabled
                 : Viewport.ScreenSpaceAAEnum.Fxaa;
-            float renderScale = settings.GraphicsPreset == GraphicsQualityPreset.Low ? 0.75f : 1.0f;
 
             if (sunLight is not null && GodotObject.IsInstanceValid(sunLight))
             {
@@ -254,7 +294,7 @@ public partial class SettingsPanel : Control
             {
                 viewport.Msaa3D = msaa;
                 viewport.ScreenSpaceAA = ssaa;
-                AtmosphereController.ApplyRenderScaleToViewport(viewport, settings.RenderScale, renderScale);
+                AtmosphereController.ApplyRenderScaleToViewport(viewport, settings.RenderScale, 1.0f);
             }
         }
 
@@ -284,7 +324,9 @@ public partial class SettingsPanel : Control
 
         SyncPresetChips();
         _analogStaticSlider!.Value = _settings.AnalogStaticScale;
+        _analogMaskToggle!.ButtonPressed = _settings.AnalogGoggleMask;
         _fisheyeToggle!.ButtonPressed = _settings.FisheyeEnabled;
+        _sunGlareToggle!.ButtonPressed = _settings.SunGlareEnabled;
         _vsyncToggle!.ButtonPressed = _settings.VSyncEnabled;
         _masterSlider!.Value = _settings.MasterVolume * 100f;
         _motorSlider!.Value = _settings.MotorVolume * 100f;
@@ -319,14 +361,23 @@ public partial class SettingsPanel : Control
         BmwMotorsportStyle.ApplyChipSelectedStyle(_digitalChip!, _settings.VideoMode == VideoFeedMode.DigitalHd);
         BmwMotorsportStyle.ApplyChipSelectedStyle(_cleanChip!, _settings.VideoMode == VideoFeedMode.Clean);
 
-        _analogStaticSlider!.Editable = _settings.VideoMode == VideoFeedMode.AnalogVtx;
+        bool isAnalog = _settings.VideoMode == VideoFeedMode.AnalogVtx;
+        _analogStaticSlider!.Editable = isAnalog;
+        _analogMaskToggle!.Disabled = !isAnalog;
 
         _presetDescLabel!.Text = _settings.GraphicsPreset switch
         {
-            GraphicsQualityPreset.Low => "LOW: 75% FSR Scale, Shadows/SSR/SSAO/Volumetric OFF — Max FPS.",
-            GraphicsQualityPreset.Medium => "MEDIUM: 2-Split Shadows, SSAO, ACES Glow, FXAA, Probes.",
-            GraphicsQualityPreset.Ultra => "ULTRA: Forward+ SSR + SSAO + Volumetric Fog + SDFGI + 2x MSAA.",
-            _ => "HIGH: Forward+ SSR Wet Puddles + SSAO + Volumetric Fog + 2-Split Shadows.",
+            GraphicsQualityPreset.Low => "Shadows, SSR, SSAO, Volumetric Fog & SDFGI disabled for maximum frame rate.",
+            GraphicsQualityPreset.Medium => "2-split shadows, SSAO, ACES glow, FXAA & reflection probes — balanced iGPU speed.",
+            GraphicsQualityPreset.Ultra => "Full SSR puddles, SSAO, Volumetric Fog, real-time SDFGI & 2x MSAA (dGPU recommended).",
+            _ => "Forward+ wet puddle SSR, SSAO, Volumetric Fog & 2-split shadows — tuned for 60+ FPS.",
+        };
+
+        _todDescLabel!.Text = _settings.TimeOfDay switch
+        {
+            TimeOfDayPreset.OvercastWet => "Cool diffused cloud deck with rain-soaked mirror puddles across the asphalt yard.",
+            TimeOfDayPreset.NightNeon => "Starlit moon sky with high-bay floodlights and glowing neon race gates.",
+            _ => "Low golden sun casting warm shafts through the Mega-Factory skylights.",
         };
     }
 
@@ -364,142 +415,96 @@ public partial class SettingsPanel : Control
         BmwMotorsportStyle.SetFullRect(center);
         AddChild(center);
 
-        // Two-column BMW M Motorsport layout fits all v3.0 controls cleanly at 1280x720 with ZERO clipping or scroll!
+        // Clean 960x540 centered left-rail modal — fits 1280x720 with huge breathing room & ZERO scrollbars
         var wrapper = new VBoxContainer
         {
-            CustomMinimumSize = new Vector2(1060f, 0f),
+            CustomMinimumSize = new Vector2(960f, 540f),
         };
         wrapper.AddThemeConstantOverride("separation", 0);
         center.AddChild(wrapper);
 
         wrapper.AddChild(BmwMotorsportStyle.CreateTricolorStripe(4f));
 
-        var card = new PanelContainer();
+        var card = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
         card.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 22, 14));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 0, 0));
         wrapper.AddChild(card);
 
-        var outerCol = new VBoxContainer();
-        outerCol.AddThemeConstantOverride("separation", 8);
+        var outerCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        outerCol.AddThemeConstantOverride("separation", 0);
         card.AddChild(outerCol);
 
+        // Top Header Bar
+        var headerPanel = new PanelContainer();
+        headerPanel.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderStrong, 0, 26, 16));
+        outerCol.AddChild(headerPanel);
+
         var headerRow = new HBoxContainer();
-        outerCol.AddChild(headerRow);
-        var title = BmwMotorsportStyle.CreateHeadingLabel("GRAPHICS, ATMOSPHERE, WIND, VIDEO & AUDIO", 19, BmwMotorsportStyle.InkWhite);
+        headerPanel.AddChild(headerRow);
+
+        var title = BmwMotorsportStyle.CreateHeadingLabel("SETTINGS", 24, BmwMotorsportStyle.InkWhite);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         headerRow.AddChild(title);
 
+        _activeTabBadge = BmwMotorsportStyle.CreateHeadingLabel(TabTitles[0], 13, BmwMotorsportStyle.MBlueDark);
+        headerRow.AddChild(_activeTabBadge);
+
         outerCol.AddChild(new HSeparator());
 
-        var columns = new HBoxContainer();
-        columns.AddThemeConstantOverride("separation", 20);
-        outerCol.AddChild(columns);
-
-        // === LEFT COLUMN: Forward+ Graphics, FSR 1.0 Scale, Time of Day, Wind & Video ===
-        var leftCol = new VBoxContainer
+        // Split Body: Left 220px Tab Rail | Right Spacious Content Area
+        var bodySplit = new HBoxContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        leftCol.AddThemeConstantOverride("separation", 6);
-        columns.AddChild(leftCol);
+        bodySplit.AddThemeConstantOverride("separation", 0);
+        outerCol.AddChild(bodySplit);
 
-        // GRAPHICS QUALITY (4 TIERS)
-        leftCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("FORWARD+ GRAPHICS QUALITY"));
+        var railPanel = new PanelContainer
+        {
+            CustomMinimumSize = new Vector2(220f, 0f),
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        railPanel.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 0, 0, 12));
+        bodySplit.AddChild(railPanel);
 
-        var presetRow = new HBoxContainer();
-        presetRow.AddThemeConstantOverride("separation", 6);
-        leftCol.AddChild(presetRow);
+        var railCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+        };
+        railCol.AddThemeConstantOverride("separation", 4);
+        railPanel.AddChild(railCol);
 
-        _lowChip = BmwMotorsportStyle.CreateSelectableChip("LOW", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }), 28f);
-        _medChip = BmwMotorsportStyle.CreateSelectableChip("MEDIUM", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }), 28f);
-        _highChip = BmwMotorsportStyle.CreateSelectableChip("HIGH", true, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }), 28f);
-        _ultraChip = BmwMotorsportStyle.CreateSelectableChip("ULTRA", false, () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Ultra }), 28f);
-        _lowChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _medChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _highChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _ultraChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        presetRow.AddChild(_lowChip);
-        presetRow.AddChild(_medChip);
-        presetRow.AddChild(_highChip);
-        presetRow.AddChild(_ultraChip);
+        for (int i = 0; i < TabTitles.Length; i++)
+        {
+            int tabIdx = i;
+            var btn = new Button
+            {
+                Text = TabTitles[i],
+                CustomMinimumSize = new Vector2(220f, 48f),
+                FocusMode = FocusModeEnum.All,
+                Alignment = HorizontalAlignment.Left,
+            };
+            btn.Pressed += () => SelectTab(tabIdx);
+            _railButtons[i] = btn;
+            railCol.AddChild(btn);
+        }
 
-        _presetDescLabel = BmwMotorsportStyle.CreateSubtleLabel("", 11, BmwMotorsportStyle.MutedText);
-        leftCol.AddChild(_presetDescLabel);
-
-        // FSR 1.0 RENDER SCALE (3 TIERS)
-        leftCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("AMD FSR 1.0 RENDER SCALE"));
-
-        var fsrRow = new HBoxContainer();
-        fsrRow.AddThemeConstantOverride("separation", 6);
-        leftCol.AddChild(fsrRow);
-
-        _nativeScaleChip = BmwMotorsportStyle.CreateSelectableChip("NATIVE 100%", true, () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.Native100 }), 28f);
-        _fsr80Chip = BmwMotorsportStyle.CreateSelectableChip("FSR 80%", false, () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.FsrQuality80 }), 28f);
-        _fsr67Chip = BmwMotorsportStyle.CreateSelectableChip("FSR 67%", false, () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.FsrPerformance67 }), 28f);
-        _nativeScaleChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _fsr80Chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _fsr67Chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        fsrRow.AddChild(_nativeScaleChip);
-        fsrRow.AddChild(_fsr80Chip);
-        fsrRow.AddChild(_fsr67Chip);
-
-        // TIME OF DAY
-        leftCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("TIME OF DAY & PHYSICAL SKY"));
-
-        var todRow = new HBoxContainer();
-        todRow.AddThemeConstantOverride("separation", 6);
-        leftCol.AddChild(todRow);
-
-        _goldenChip = BmwMotorsportStyle.CreateSelectableChip("GOLDEN HOUR", true, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.GoldenHour }), 28f);
-        _overcastChip = BmwMotorsportStyle.CreateSelectableChip("OVERCAST WET", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.OvercastWet }), 28f);
-        _nightChip = BmwMotorsportStyle.CreateSelectableChip("NIGHT NEON", false, () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.NightNeon }), 28f);
-        _goldenChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _overcastChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _nightChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        todRow.AddChild(_goldenChip);
-        todRow.AddChild(_overcastChip);
-        todRow.AddChild(_nightChip);
-
-        // WIND PRESET
-        leftCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("ATMOSPHERIC WIND & GUSTS"));
-
-        var windRow = new HBoxContainer();
-        windRow.AddThemeConstantOverride("separation", 6);
-        leftCol.AddChild(windRow);
-
-        _windCalmChip = BmwMotorsportStyle.CreateSelectableChip("CALM", false, () => UpdateSetting(s => s with { WindPreset = WindPreset.Calm }), 28f);
-        _windBreezeChip = BmwMotorsportStyle.CreateSelectableChip("BREEZE", true, () => UpdateSetting(s => s with { WindPreset = WindPreset.LightBreeze }), 28f);
-        _windGustyChip = BmwMotorsportStyle.CreateSelectableChip("GUSTY", false, () => UpdateSetting(s => s with { WindPreset = WindPreset.Gusty }), 28f);
-        _windCalmChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _windBreezeChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _windGustyChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        windRow.AddChild(_windCalmChip);
-        windRow.AddChild(_windBreezeChip);
-        windRow.AddChild(_windGustyChip);
-
-        // FPV VIDEO FEED
-        leftCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("FPV GOGGLE VIDEO FEED (5.8 GHZ VTX)"));
-
-        var videoRow = new HBoxContainer();
-        videoRow.AddThemeConstantOverride("separation", 6);
-        leftCol.AddChild(videoRow);
-
-        _analogChip = BmwMotorsportStyle.CreateSelectableChip("ANALOG 5.8G", true, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.AnalogVtx }), 28f);
-        _digitalChip = BmwMotorsportStyle.CreateSelectableChip("DIGITAL HD", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.DigitalHd }), 28f);
-        _cleanChip = BmwMotorsportStyle.CreateSelectableChip("CLEAN", false, () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.Clean }), 28f);
-        _analogChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _digitalChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _cleanChip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        videoRow.AddChild(_analogChip);
-        videoRow.AddChild(_digitalChip);
-        videoRow.AddChild(_cleanChip);
-
-        leftCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Analog Static Scale", 0.0f, 1.5f, 0.05f, "0.00",
-            v => UpdateSetting(s => s with { AnalogStaticScale = v }),
-            out _analogStaticSlider, out _, labelWidth: 150f));
-
-        // Vertical hairline divider
+        // Hairline vertical divider
         var vDiv = new VSeparator();
         vDiv.AddThemeStyleboxOverride("separator", new StyleBoxLine
         {
@@ -507,76 +512,336 @@ public partial class SettingsPanel : Control
             Thickness = 1,
             Vertical = true,
         });
-        columns.AddChild(vDiv);
+        bodySplit.AddChild(vDiv);
 
-        // === RIGHT COLUMN: Lens/Display, Audio Mixer & KBM Flight ===
-        var rightCol = new VBoxContainer
+        // Right Content Pane
+        var contentHost = new MarginContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        rightCol.AddThemeConstantOverride("separation", 6);
-        columns.AddChild(rightCol);
+        contentHost.AddThemeConstantOverride("margin_left", 30);
+        contentHost.AddThemeConstantOverride("margin_right", 30);
+        contentHost.AddThemeConstantOverride("margin_top", 24);
+        contentHost.AddThemeConstantOverride("margin_bottom", 20);
+        bodySplit.AddChild(contentHost);
 
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("LENS & DISPLAY"));
+        _tabPages[0] = BuildDisplayQualityTab();
+        _tabPages[1] = BuildGoggleVideoTab();
+        _tabPages[2] = BuildWorldWindTab();
+        _tabPages[3] = BuildAudioTab();
+        _tabPages[4] = BuildControlsTab();
 
-        _fisheyeToggle = new CheckButton { Text = "FPV FISHEYE LENS + SUN GLARE", ButtonPressed = true };
-        _fisheyeToggle.Toggled += pressed => UpdateSetting(s => s with { FisheyeEnabled = pressed });
-        rightCol.AddChild(_fisheyeToggle);
-
-        _vsyncToggle = new CheckButton { Text = "VSYNC (OFF = LOWEST LATENCY)", ButtonPressed = false };
-        _vsyncToggle.Toggled += pressed => UpdateSetting(s => s with { VSyncEnabled = pressed });
-        rightCol.AddChild(_vsyncToggle);
-
-        // AUDIO
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("AUDIO MIXER (%)"));
-        rightCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Master Volume", 0f, 100f, 1f, "0",
-            v => UpdateSetting(s => s with { MasterVolume = v / 100f }),
-            out _masterSlider, out _, labelWidth: 150f));
-        rightCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Motor Harmonics", 0f, 100f, 1f, "0",
-            v => UpdateSetting(s => s with { MotorVolume = v / 100f }),
-            out _motorSlider, out _, labelWidth: 150f));
-        rightCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Airspeed Wind", 0f, 100f, 1f, "0",
-            v => UpdateSetting(s => s with { WindVolume = v / 100f }),
-            out _windSlider, out _, labelWidth: 150f));
-        rightCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Impact & Gate SFX", 0f, 100f, 1f, "0",
-            v => UpdateSetting(s => s with { SfxVolume = v / 100f }),
-            out _sfxSlider, out _, labelWidth: 150f));
-
-        // KBM
-        rightCol.AddChild(BmwMotorsportStyle.CreateSectionHeader("KEYBOARD + MOUSE FLIGHT"));
-        rightCol.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Mouse Sensitivity", 0.0010f, 0.0080f, 0.0002f, "0.0000",
-            v => UpdateSetting(s => s with { KbmMouseSensitivity = v }),
-            out _mouseSensSlider, out _, labelWidth: 150f));
-
-        _invertPitchToggle = new CheckButton { Text = "INVERT MOUSE PITCH", ButtonPressed = false };
-        _invertPitchToggle.Toggled += pressed => UpdateSetting(s => s with { InvertMousePitch = pressed });
-        rightCol.AddChild(_invertPitchToggle);
+        foreach (Control page in _tabPages)
+        {
+            contentHost.AddChild(page);
+        }
 
         outerCol.AddChild(new HSeparator());
 
+        // Footer Bar
+        var footerPanel = new PanelContainer();
+        footerPanel.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 0, 26, 12));
+        outerCol.AddChild(footerPanel);
+
         var footerRow = new HBoxContainer();
-        footerRow.AddThemeConstantOverride("separation", 10);
-        outerCol.AddChild(footerRow);
+        footerRow.AddThemeConstantOverride("separation", 12);
+        footerPanel.AddChild(footerRow);
 
         var resetBtn = BmwMotorsportStyle.CreateSecondaryButton("RESET DEFAULTS", () =>
         {
             _settings = new SimSettings();
             SyncControlsFromSettings();
             SettingsChanged?.Invoke(_settings);
-        }, 36f);
+        }, 40f);
         footerRow.AddChild(resetBtn);
 
-        var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        footerRow.AddChild(spacer);
+        footerRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
 
         var saveCloseBtn = BmwMotorsportStyle.CreatePrimaryButton("SAVE & CLOSE", () =>
         {
             SaveToDisk();
             Closed?.Invoke();
-        }, 36f);
-        saveCloseBtn.CustomMinimumSize = new Vector2(180f, 36f);
+        }, 42f);
+        saveCloseBtn.CustomMinimumSize = new Vector2(190f, 42f);
+        saveCloseBtn.Alignment = HorizontalAlignment.Center;
         footerRow.AddChild(saveCloseBtn);
 
         SyncControlsFromSettings();
+        SelectTab(0);
+    }
+
+    private Control BuildDisplayQualityTab()
+    {
+        var col = CreateTabColumn(separation: 18);
+
+        // Forward+ Quality
+        var qualGroup = CreateSettingGroup("FORWARD+ GRAPHICS QUALITY");
+        col.AddChild(qualGroup);
+
+        var presetRow = new HBoxContainer();
+        presetRow.AddThemeConstantOverride("separation", 8);
+        qualGroup.AddChild(presetRow);
+
+        _lowChip = CreateExpandedChip("LOW", () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Low }));
+        _medChip = CreateExpandedChip("MEDIUM", () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Medium }));
+        _highChip = CreateExpandedChip("HIGH", () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.High }));
+        _ultraChip = CreateExpandedChip("ULTRA", () => UpdateSetting(s => s with { GraphicsPreset = GraphicsQualityPreset.Ultra }));
+        presetRow.AddChild(_lowChip);
+        presetRow.AddChild(_medChip);
+        presetRow.AddChild(_highChip);
+        presetRow.AddChild(_ultraChip);
+
+        _presetDescLabel = BmwMotorsportStyle.CreateSubtleLabel("", 13, BmwMotorsportStyle.BodyText);
+        _presetDescLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        qualGroup.AddChild(_presetDescLabel);
+
+        // AMD FSR 1.0 Scale
+        var fsrGroup = CreateSettingGroup("AMD FSR 1.0 RENDER SCALE");
+        col.AddChild(fsrGroup);
+
+        var fsrRow = new HBoxContainer();
+        fsrRow.AddThemeConstantOverride("separation", 8);
+        fsrGroup.AddChild(fsrRow);
+
+        _nativeScaleChip = CreateExpandedChip("NATIVE 100%", () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.Native100 }));
+        _fsr80Chip = CreateExpandedChip("FSR 80%", () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.FsrQuality80 }));
+        _fsr67Chip = CreateExpandedChip("FSR 67%", () => UpdateSetting(s => s with { RenderScale = RenderScaleMode.FsrPerformance67 }));
+        fsrRow.AddChild(_nativeScaleChip);
+        fsrRow.AddChild(_fsr80Chip);
+        fsrRow.AddChild(_fsr67Chip);
+
+        fsrGroup.AddChild(BmwMotorsportStyle.CreateSubtleLabel(
+            "Scales 3D rendering while keeping Betaflight OSD and menus at crisp native resolution.",
+            13,
+            BmwMotorsportStyle.MutedText));
+
+        // VSync
+        var syncGroup = CreateSettingGroup("FRAME PACING");
+        col.AddChild(syncGroup);
+
+        _vsyncToggle = CreateLargeToggle("VSYNC  (OFF RECOMMENDED FOR LOWEST FPV STICK LATENCY)", false);
+        _vsyncToggle.Toggled += pressed => UpdateSetting(s => s with { VSyncEnabled = pressed });
+        syncGroup.AddChild(_vsyncToggle);
+
+        return col;
+    }
+
+    private Control BuildGoggleVideoTab()
+    {
+        var col = CreateTabColumn(separation: 16);
+
+        var feedGroup = CreateSettingGroup("VIDEO FEED (5.8 GHZ VTX SIMULATION)");
+        col.AddChild(feedGroup);
+
+        var videoRow = new HBoxContainer();
+        videoRow.AddThemeConstantOverride("separation", 8);
+        feedGroup.AddChild(videoRow);
+
+        _analogChip = CreateExpandedChip("ANALOG 5.8G", () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.AnalogVtx }));
+        _digitalChip = CreateExpandedChip("DIGITAL HD", () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.DigitalHd }));
+        _cleanChip = CreateExpandedChip("CLEAN", () => UpdateSetting(s => s with { VideoMode = VideoFeedMode.Clean }));
+        videoRow.AddChild(_analogChip);
+        videoRow.AddChild(_digitalChip);
+        videoRow.AddChild(_cleanChip);
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Analog Static Scale",
+            0.0f,
+            1.5f,
+            0.05f,
+            "0.00",
+            v => UpdateSetting(s => s with { AnalogStaticScale = v }),
+            out _analogStaticSlider,
+            out _,
+            labelWidth: 210f,
+            fontSize: 14,
+            valueSuffix: "x"));
+
+        col.AddChild(new HSeparator());
+
+        var opticsGroup = CreateSettingGroup("GOGGLE & OPTICS");
+        col.AddChild(opticsGroup);
+
+        _analogMaskToggle = CreateLargeToggle("ANALOG 4:3 GOGGLE MASK  (RETRO CRT BEZEL IN ANALOG 5.8G)", true);
+        _analogMaskToggle.Toggled += pressed => UpdateSetting(s => s with { AnalogGoggleMask = pressed });
+        opticsGroup.AddChild(_analogMaskToggle);
+
+        _fisheyeToggle = CreateLargeToggle("FPV FISHEYE LENS  (WIDE-ANGLE BARREL DISTORTION)", true);
+        _fisheyeToggle.Toggled += pressed => UpdateSetting(s => s with { FisheyeEnabled = pressed });
+        opticsGroup.AddChild(_fisheyeToggle);
+
+        _sunGlareToggle = CreateLargeToggle("OPTICAL SUN LENS GLARE  (RAYCAST-OCCLUDED SOLAR FLARE)", true);
+        _sunGlareToggle.Toggled += pressed => UpdateSetting(s => s with { SunGlareEnabled = pressed });
+        opticsGroup.AddChild(_sunGlareToggle);
+
+        return col;
+    }
+
+    private Control BuildWorldWindTab()
+    {
+        var col = CreateTabColumn(separation: 20);
+
+        var todGroup = CreateSettingGroup("TIME OF DAY & PHYSICAL SKY");
+        col.AddChild(todGroup);
+
+        var todRow = new HBoxContainer();
+        todRow.AddThemeConstantOverride("separation", 8);
+        todGroup.AddChild(todRow);
+
+        _goldenChip = CreateExpandedChip("GOLDEN HOUR", () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.GoldenHour }), 44f);
+        _overcastChip = CreateExpandedChip("OVERCAST WET", () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.OvercastWet }), 44f);
+        _nightChip = CreateExpandedChip("NIGHT NEON", () => UpdateSetting(s => s with { TimeOfDay = TimeOfDayPreset.NightNeon }), 44f);
+        todRow.AddChild(_goldenChip);
+        todRow.AddChild(_overcastChip);
+        todRow.AddChild(_nightChip);
+
+        _todDescLabel = BmwMotorsportStyle.CreateSubtleLabel("", 13, BmwMotorsportStyle.BodyText);
+        _todDescLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        todGroup.AddChild(_todDescLabel);
+
+        var windGroup = CreateSettingGroup("ATMOSPHERIC WIND & GUSTS");
+        col.AddChild(windGroup);
+
+        var windRow = new HBoxContainer();
+        windRow.AddThemeConstantOverride("separation", 8);
+        windGroup.AddChild(windRow);
+
+        _windCalmChip = CreateExpandedChip("CALM", () => UpdateSetting(s => s with { WindPreset = WindPreset.Calm }), 44f);
+        _windBreezeChip = CreateExpandedChip("BREEZE", () => UpdateSetting(s => s with { WindPreset = WindPreset.LightBreeze }), 44f);
+        _windGustyChip = CreateExpandedChip("GUSTY", () => UpdateSetting(s => s with { WindPreset = WindPreset.Gusty }), 44f);
+        windRow.AddChild(_windCalmChip);
+        windRow.AddChild(_windBreezeChip);
+        windRow.AddChild(_windGustyChip);
+
+        var shelterNote = new PanelContainer();
+        shelterNote.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueLight, 16, 12));
+        var shelterLbl = BmwMotorsportStyle.CreateSubtleLabel(
+            "INDOOR MEGA-FACTORY SHELTER: Flying beneath the 84m steel factory roof automatically reduces ambient wind and gusts by 90%.",
+            13,
+            BmwMotorsportStyle.BodyText);
+        shelterLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        shelterNote.AddChild(shelterLbl);
+        col.AddChild(shelterNote);
+
+        return col;
+    }
+
+    private Control BuildAudioTab()
+    {
+        var col = CreateTabColumn(separation: 20);
+
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("PROCEDURAL AUDIO MIXER", 13));
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Master Volume", 0f, 100f, 1f, "0",
+            v => UpdateSetting(s => s with { MasterVolume = v / 100f }),
+            out _masterSlider, out _, labelWidth: 210f, fontSize: 15, valueSuffix: "%"));
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Motor Harmonics", 0f, 100f, 1f, "0",
+            v => UpdateSetting(s => s with { MotorVolume = v / 100f }),
+            out _motorSlider, out _, labelWidth: 210f, fontSize: 15, valueSuffix: "%"));
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Airspeed Wind", 0f, 100f, 1f, "0",
+            v => UpdateSetting(s => s with { WindVolume = v / 100f }),
+            out _windSlider, out _, labelWidth: 210f, fontSize: 15, valueSuffix: "%"));
+
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Impact & Gate SFX", 0f, 100f, 1f, "0",
+            v => UpdateSetting(s => s with { SfxVolume = v / 100f }),
+            out _sfxSlider, out _, labelWidth: 210f, fontSize: 15, valueSuffix: "%"));
+
+        col.AddChild(BmwMotorsportStyle.CreateSubtleLabel(
+            "All 4 brushless motor harmonics and propwash acoustics are synthesized live at 44.1 kHz.",
+            13,
+            BmwMotorsportStyle.MutedText));
+
+        return col;
+    }
+
+    private Control BuildControlsTab()
+    {
+        var col = CreateTabColumn(separation: 18);
+
+        var kbmGroup = CreateSettingGroup("KEYBOARD + MOUSE FLIGHT");
+        col.AddChild(kbmGroup);
+
+        kbmGroup.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Mouse Sensitivity", 0.0010f, 0.0080f, 0.0002f, "0.0000",
+            v => UpdateSetting(s => s with { KbmMouseSensitivity = v }),
+            out _mouseSensSlider, out _, labelWidth: 210f, fontSize: 15));
+
+        _invertPitchToggle = CreateLargeToggle("INVERT MOUSE PITCH", false);
+        _invertPitchToggle.Toggled += pressed => UpdateSetting(s => s with { InvertMousePitch = pressed });
+        kbmGroup.AddChild(_invertPitchToggle);
+
+        col.AddChild(new HSeparator());
+
+        var radioGroup = CreateSettingGroup("FPV RADIOS & GAMEPADS");
+        col.AddChild(radioGroup);
+
+        var radioDesc = BmwMotorsportStyle.CreateSubtleLabel(
+            "Calibrate USB HID FPV radios (EdgeTX, OpenTX, TBS, ELRS) or DualShock / Xbox controllers, set Mode 1–4, and map AUX switches.",
+            13,
+            BmwMotorsportStyle.BodyText);
+        radioDesc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        radioGroup.AddChild(radioDesc);
+
+        Button calBtn = BmwMotorsportStyle.CreatePrimaryButton("OPEN CONTROLLER CALIBRATION", () =>
+        {
+            SaveToDisk();
+            CalibrationRequested?.Invoke();
+        }, 48f);
+        calBtn.AddThemeFontSizeOverride("font_size", 15);
+        calBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 18, 12));
+        radioGroup.AddChild(calBtn);
+
+        return col;
+    }
+
+    private static VBoxContainer CreateTabColumn(int separation)
+    {
+        var col = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            Visible = false,
+        };
+        col.AddThemeConstantOverride("separation", separation);
+        return col;
+    }
+
+    private static VBoxContainer CreateSettingGroup(string title)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 10);
+        box.AddChild(BmwMotorsportStyle.CreateSectionHeader(title, 13));
+        return box;
+    }
+
+    private static Button CreateExpandedChip(string label, Action onPressed, float height = 40f)
+    {
+        Button chip = BmwMotorsportStyle.CreateSelectableChip(label, false, onPressed, height);
+        chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        chip.AddThemeFontSizeOverride("font_size", 14);
+        return chip;
+    }
+
+    private static CheckButton CreateLargeToggle(string text, bool initial)
+    {
+        var toggle = new CheckButton
+        {
+            Text = text,
+            ButtonPressed = initial,
+            CustomMinimumSize = new Vector2(0f, 36f),
+        };
+        toggle.AddThemeFontSizeOverride("font_size", 14);
+        return toggle;
     }
 }

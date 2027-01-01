@@ -96,7 +96,7 @@ public static class BmwMotorsportStyle
 
         // Button
         theme.SetFont("font", "Button", uiBold);
-        theme.SetFontSize("font_size", "Button", 13);
+        theme.SetFontSize("font_size", "Button", 14);
         theme.SetColor("font_color", "Button", InkWhite);
         theme.SetColor("font_hover_color", "Button", InkWhite);
         theme.SetColor("font_pressed_color", "Button", InkWhite);
@@ -110,13 +110,22 @@ public static class BmwMotorsportStyle
 
         // CheckButton & CheckBox
         theme.SetFont("font", "CheckButton", uiBold);
-        theme.SetFontSize("font_size", "CheckButton", 13);
-        theme.SetColor("font_color", "CheckButton", InkWhite);
+        theme.SetFontSize("font_size", "CheckButton", 14);
+        theme.SetColor("font_color", "CheckButton", BodyText);
         theme.SetColor("font_hover_color", "CheckButton", InkWhite);
         theme.SetColor("font_pressed_color", "CheckButton", InkWhite);
+        theme.SetColor("font_hover_pressed_color", "CheckButton", InkWhite);
+        theme.SetColor("font_focus_color", "CheckButton", InkWhite);
+        theme.SetColor("font_disabled_color", "CheckButton", MutedText);
+        theme.SetStylebox("normal", "CheckButton", CreateFlatBox(SurfaceSoft, BorderHairline, 1, 14, 9));
+        theme.SetStylebox("hover", "CheckButton", CreateFlatBox(SurfaceElevated, BorderHairline, 1, 14, 9));
+        theme.SetStylebox("pressed", "CheckButton", CreateCheckButtonOnBox(SurfaceSoft, MBlueDark, 14, 9));
+        theme.SetStylebox("hover_pressed", "CheckButton", CreateCheckButtonOnBox(SurfaceElevated, MBlueDark, 14, 9));
+        theme.SetStylebox("focus", "CheckButton", CreateFlatBox(SurfaceElevated, MBlueDark, 1, 14, 9));
+        theme.SetStylebox("disabled", "CheckButton", CreateFlatBox(SurfaceSoft, BorderStrong, 1, 14, 9));
 
         theme.SetFont("font", "CheckBox", uiFont);
-        theme.SetFontSize("font_size", "CheckBox", 13);
+        theme.SetFontSize("font_size", "CheckBox", 14);
         theme.SetColor("font_color", "CheckBox", BodyText);
         theme.SetColor("font_hover_color", "CheckBox", InkWhite);
         theme.SetColor("font_pressed_color", "CheckBox", InkWhite);
@@ -141,14 +150,14 @@ public static class BmwMotorsportStyle
 
         // TabContainer
         theme.SetFont("font", "TabContainer", uiBold);
-        theme.SetFontSize("font_size", "TabContainer", 13);
+        theme.SetFontSize("font_size", "TabContainer", 14);
         theme.SetColor("font_selected_color", "TabContainer", InkWhite);
         theme.SetColor("font_unselected_color", "TabContainer", BodyText);
         theme.SetColor("font_hovered_color", "TabContainer", InkWhite);
-        theme.SetStylebox("panel", "TabContainer", CreateFlatBox(SurfaceSoft, BorderHairline, 1, 16, 14));
-        theme.SetStylebox("tab_selected", "TabContainer", CreateUnderlineBox(SurfaceCard, InkWhite, 16, 10));
-        theme.SetStylebox("tab_unselected", "TabContainer", CreateFlatBox(SurfaceSoft, BorderStrong, 1, 16, 10));
-        theme.SetStylebox("tab_hovered", "TabContainer", CreateFlatBox(SurfaceElevated, BorderHairline, 1, 16, 10));
+        theme.SetStylebox("panel", "TabContainer", CreateFlatBox(SurfaceSoft, BorderHairline, 1, 18, 16));
+        theme.SetStylebox("tab_selected", "TabContainer", CreateUnderlineBox(SurfaceCard, MBlueDark, 18, 12));
+        theme.SetStylebox("tab_unselected", "TabContainer", CreateFlatBox(SurfaceSoft, BorderStrong, 1, 18, 12));
+        theme.SetStylebox("tab_hovered", "TabContainer", CreateFlatBox(SurfaceElevated, BorderHairline, 1, 18, 12));
 
         // Label
         theme.SetFont("font", "Label", uiFont);
@@ -207,6 +216,27 @@ public static class BmwMotorsportStyle
             CornerRadiusBottomLeft = 0,
             ContentMarginLeft = padH,
             ContentMarginRight = padH + 2,
+            ContentMarginTop = padV,
+            ContentMarginBottom = padV,
+        };
+    }
+
+    private static StyleBoxFlat CreateCheckButtonOnBox(Color bgColor, Color leftAccent, int padH = 14, int padV = 9)
+    {
+        return new StyleBoxFlat
+        {
+            BgColor = bgColor,
+            BorderColor = leftAccent,
+            BorderWidthLeft = 3,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 0,
+            CornerRadiusTopRight = 0,
+            CornerRadiusBottomRight = 0,
+            CornerRadiusBottomLeft = 0,
+            ContentMarginLeft = padH,
+            ContentMarginRight = padH,
             ContentMarginTop = padV,
             ContentMarginBottom = padV,
         };
@@ -338,6 +368,65 @@ public static class BmwMotorsportStyle
         }
     }
 
+    public static void ApplyLeftRailTabStyle(Button btn, bool active)
+    {
+        btn.Alignment = HorizontalAlignment.Left;
+        btn.AddThemeFontOverride("font", GetUiBoldFont());
+        btn.AddThemeFontSizeOverride("font_size", 15);
+        if (active)
+        {
+            btn.AddThemeStyleboxOverride("normal", CreateAccentLeftBox(SurfaceElevated, MBlueDark, 16, 12));
+            btn.AddThemeStyleboxOverride("hover", CreateAccentLeftBox(SurfaceHover, MBlueDark, 16, 12));
+            btn.AddThemeStyleboxOverride("pressed", CreateAccentLeftBox(SurfaceElevated, InkWhite, 16, 12));
+            btn.AddThemeColorOverride("font_color", InkWhite);
+            btn.AddThemeColorOverride("font_hover_color", InkWhite);
+        }
+        else
+        {
+            btn.AddThemeStyleboxOverride("normal", CreateFlatBox(SurfaceSoft, BorderStrong, 0, 18, 12));
+            btn.AddThemeStyleboxOverride("hover", CreateFlatBox(SurfaceCard, BorderHairline, 0, 18, 12));
+            btn.AddThemeStyleboxOverride("pressed", CreateFlatBox(SurfacePressed, BorderHairline, 0, 18, 12));
+            btn.AddThemeColorOverride("font_color", BodyText);
+            btn.AddThemeColorOverride("font_hover_color", InkWhite);
+        }
+    }
+
+    public static void ApplyStepPillStyle(Button btn, bool active, bool completed)
+    {
+        btn.AddThemeFontOverride("font", GetUiBoldFont());
+        btn.AddThemeFontSizeOverride("font_size", 12);
+        if (active)
+        {
+            btn.AddThemeStyleboxOverride("normal", CreateUnderlineBox(SurfaceElevated, MBlueDark, 12, 8));
+            btn.AddThemeStyleboxOverride("hover", CreateUnderlineBox(SurfaceHover, InkWhite, 12, 8));
+            btn.AddThemeColorOverride("font_color", InkWhite);
+        }
+        else if (completed)
+        {
+            btn.AddThemeStyleboxOverride("normal", CreateFlatBox(SurfaceSoft, SemanticSuccess, 1, 12, 8));
+            btn.AddThemeStyleboxOverride("hover", CreateFlatBox(SurfaceElevated, InkWhite, 1, 12, 8));
+            btn.AddThemeColorOverride("font_color", InkWhite);
+        }
+        else
+        {
+            btn.AddThemeStyleboxOverride("normal", CreateFlatBox(SurfaceSoft, BorderHairline, 1, 12, 8));
+            btn.AddThemeStyleboxOverride("hover", CreateFlatBox(SurfaceElevated, BorderHairline, 1, 12, 8));
+            btn.AddThemeColorOverride("font_color", MutedText);
+        }
+    }
+
+    public static void ApplyChoiceCardStyle(PanelContainer card, bool selected, int padH = 16, int padV = 12)
+    {
+        if (selected)
+        {
+            card.AddThemeStyleboxOverride("panel", CreateAccentLeftBox(SurfaceElevated, MBlueDark, padH, padV));
+        }
+        else
+        {
+            card.AddThemeStyleboxOverride("panel", CreateFlatBox(SurfaceSoft, BorderHairline, 1, padH, padV));
+        }
+    }
+
     public static Label CreateHeadingLabel(string text, int fontSize = 22, Color? color = null)
     {
         var label = new Label
@@ -397,12 +486,12 @@ public static class BmwMotorsportStyle
         return label;
     }
 
-    public static Control CreateSectionHeader(string title)
+    public static Control CreateSectionHeader(string title, int fontSize = 12)
     {
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 4);
+        box.AddThemeConstantOverride("separation", 5);
 
-        var lbl = CreateHeadingLabel(title, 12, BodyText);
+        var lbl = CreateHeadingLabel(title, fontSize, BodyText);
         box.AddChild(lbl);
         box.AddChild(new HSeparator());
         return box;
@@ -414,16 +503,16 @@ public static class BmwMotorsportStyle
         {
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
-        cell.AddThemeStyleboxOverride("panel", CreateFlatBox(SurfaceSoft, BorderStrong, 1, 10, 8));
+        cell.AddThemeStyleboxOverride("panel", CreateFlatBox(SurfaceSoft, BorderStrong, 1, 12, 10));
 
         var vbox = new VBoxContainer();
-        vbox.AddThemeConstantOverride("separation", 2);
+        vbox.AddThemeConstantOverride("separation", 3);
         cell.AddChild(vbox);
 
-        valueLabel = CreateMonoLabel("--", 15, InkWhite);
+        valueLabel = CreateMonoLabel("--", 16, InkWhite);
         vbox.AddChild(valueLabel);
 
-        var cap = CreateHeadingLabel(caption, 10, MutedText);
+        var cap = CreateHeadingLabel(caption, 11, MutedText);
         vbox.AddChild(cap);
 
         return cell;
@@ -438,12 +527,14 @@ public static class BmwMotorsportStyle
         Action<float> onValueChanged,
         out HSlider slider,
         out Label valueLabel,
-        float labelWidth = 175f)
+        float labelWidth = 175f,
+        int fontSize = 14,
+        string valueSuffix = "")
     {
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 10);
+        row.AddThemeConstantOverride("separation", 12);
 
-        var nameLbl = CreateSubtleLabel(labelText, 13, BodyText);
+        var nameLbl = CreateSubtleLabel(labelText, fontSize, BodyText);
         nameLbl.CustomMinimumSize = new Vector2(labelWidth, 0f);
         row.AddChild(nameLbl);
 
@@ -457,14 +548,14 @@ public static class BmwMotorsportStyle
         };
         row.AddChild(hSlider);
 
-        var valLbl = CreateMonoLabel(min.ToString(valueFormat, CultureInfo.InvariantCulture), 13, InkWhite, HorizontalAlignment.Right);
-        valLbl.CustomMinimumSize = new Vector2(74f, 0f);
+        var valLbl = CreateMonoLabel(min.ToString(valueFormat, CultureInfo.InvariantCulture) + valueSuffix, fontSize, InkWhite, HorizontalAlignment.Right);
+        valLbl.CustomMinimumSize = new Vector2(78f, 0f);
         row.AddChild(valLbl);
 
         hSlider.ValueChanged += raw =>
         {
             float v = (float)raw;
-            valLbl.Text = v.ToString(valueFormat, CultureInfo.InvariantCulture);
+            valLbl.Text = v.ToString(valueFormat, CultureInfo.InvariantCulture) + valueSuffix;
             onValueChanged(v);
         };
 
