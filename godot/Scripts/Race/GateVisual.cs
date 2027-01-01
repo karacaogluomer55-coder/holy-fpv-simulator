@@ -1,6 +1,8 @@
 using System;
 using Godot;
+using HolyFpv.Core.Builder;
 using HolyFpv.Core.Race;
+using HolyFpv.Godot.Builder;
 
 namespace HolyFpv.Godot.Race;
 
@@ -18,8 +20,10 @@ public partial class GateVisual : Node3D
         StartFinish,
     }
 
-    private const string RaceGateScenePath = "res://Assets/Models/race_gate.glb";
-    private const string StartFinishArchScenePath = "res://Assets/Models/start_finish_arch.glb";
+    public const string RaceGateScenePath = "res://Assets/Models/race_gate.glb";
+    public const string StartFinishArchScenePath = "res://Assets/Models/start_finish_arch.glb";
+    public const string DiveGateScenePath = "res://Assets/Models/builder_dive_gate.glb";
+    public const string NeonRingScenePath = "res://Assets/Models/builder_neon_ring.glb";
     private const string GateLedShaderPath = "res://Assets/Shaders/gate_led.gdshader";
     private const string GateLedMaterialName = "GateLedMaterial";
 
@@ -40,6 +44,17 @@ public partial class GateVisual : Node3D
 
     public void Initialize(GateDefinition gate)
     {
+        Initialize(gate, customModelPath: null, visualScale: 1.0f, isHorizontalDiveGateModel: false);
+    }
+
+    public void Initialize(
+        GateDefinition gate,
+        string? customModelPath,
+        float visualScale = 1.0f,
+        bool isHorizontalDiveGateModel = false,
+        TrackMaterialLibrary? materialLibrary = null,
+        TrackMaterialId materialOverride = TrackMaterialId.Default)
+    {
         ArgumentNullException.ThrowIfNull(gate);
         Gate = gate;
         Name = gate.IsStartFinish ? $"Gate_{gate.Index:D2}_StartFinish" : $"Gate_{gate.Index:D2}";
@@ -57,7 +72,9 @@ public partial class GateVisual : Node3D
             _modelInstance = null;
         }
 
-        string modelPath = gate.IsStartFinish ? StartFinishArchScenePath : RaceGateScenePath;
+        string modelPath = !string.IsNullOrWhiteSpace(customModelPath)
+            ? customModelPath
+            : (gate.IsStartFinish ? StartFinishArchScenePath : RaceGateScenePath);
         PackedScene? packed = ResourceLoader.Load<PackedScene>(modelPath);
         if (packed is null)
         {
@@ -67,7 +84,18 @@ public partial class GateVisual : Node3D
 
         _modelInstance = packed.Instantiate<Node3D>();
         _modelInstance.Name = "GateModel";
+
+        float safeScale = float.IsFinite(visualScale) ? Math.Clamp(visualScale, 0.25f, 4.0f) : 1.0f;
+        Basis localBasis = isHorizontalDiveGateModel
+            ? Basis.FromEuler(new Vector3(Mathf.DegToRad(90f), 0f, 0f))
+            : Basis.Identity;
+        _modelInstance.Transform = new Transform3D(localBasis.Scaled(Vector3.One * safeScale), Vector3.Zero);
         AddChild(_modelInstance);
+
+        if (materialLibrary is not null && materialOverride != TrackMaterialId.Default)
+        {
+            materialLibrary.ApplyMaterialOverride(_modelInstance, materialOverride);
+        }
 
         Shader? ledShader = ResourceLoader.Load<Shader>(GateLedShaderPath);
         if (ledShader is null)
@@ -164,8 +192,11 @@ public partial class GateVisual : Node3D
             int surfaceCount = meshInstance.Mesh.GetSurfaceCount();
             for (int s = 0; s < surfaceCount; s++)
             {
-                Material? mat = meshInstance.GetActiveMaterial(s) ?? meshInstance.Mesh.SurfaceGetMaterial(s);
-                if (mat is not null && mat.ResourceName.Contains(GateLedMaterialName, StringComparison.OrdinalIgnoreCase))
+                Material? baseMat = meshInstance.Mesh.SurfaceGetMaterial(s);
+                Material? activeMat = meshInstance.GetActiveMaterial(s);
+                bool isLedSurface = (baseMat is not null && baseMat.ResourceName.Contains(GateLedMaterialName, StringComparison.OrdinalIgnoreCase))
+                    || (activeMat is not null && activeMat.ResourceName.Contains(GateLedMaterialName, StringComparison.OrdinalIgnoreCase));
+                if (isLedSurface)
                 {
                     meshInstance.SetSurfaceOverrideMaterial(s, ledMaterial);
                     count++;

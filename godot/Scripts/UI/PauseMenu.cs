@@ -11,6 +11,7 @@ public partial class PauseMenu : Control
     public event Action? ResumeRequested;
     public event Action? ResetRequested;
     public event Action? ToggleGatesRequested;
+    public event Action? TrackBuilderRequested;
     public event Action? TuningRequested;
     public event Action? CalibrationRequested;
     public event Action? SettingsRequested;
@@ -19,6 +20,7 @@ public partial class PauseMenu : Control
     private Label? _modeSubtitle;
     private Button? _resetBtn;
     private Button? _toggleGatesBtn;
+    private Button? _trackBuilderBtn;
     private bool _built;
 
     public override void _Ready()
@@ -26,13 +28,14 @@ public partial class PauseMenu : Control
         EnsureBuilt();
     }
 
-    public void ConfigureContext(bool isTimeTrial, string modeSubtitle, bool gatesVisible)
+    public void ConfigureContext(bool isTimeTrial, string modeSubtitle, bool gatesVisible, bool showTrackBuilderButton = false)
     {
         EnsureBuilt();
         _modeSubtitle!.Text = modeSubtitle.ToUpperInvariant();
         _resetBtn!.Text = isTimeTrial ? "RESTART TIME TRIAL (R)" : "RESET TO SPAWN (R)";
         _toggleGatesBtn!.Visible = !isTimeTrial;
         _toggleGatesBtn.Text = gatesVisible ? "HIDE RACE GATES (G)" : "SHOW RACE GATES (G)";
+        _trackBuilderBtn!.Visible = showTrackBuilderButton;
     }
 
     private void EnsureBuilt()
@@ -85,6 +88,11 @@ public partial class PauseMenu : Control
 
         _toggleGatesBtn = BmwMotorsportStyle.CreateSecondaryButton("HIDE RACE GATES (G)", () => ToggleGatesRequested?.Invoke(), 38f, HorizontalAlignment.Left);
         col.AddChild(_toggleGatesBtn);
+
+        _trackBuilderBtn = BmwMotorsportStyle.CreatePrimaryButton("RETURN TO TRACK BUILDER", () => TrackBuilderRequested?.Invoke(), 38f);
+        _trackBuilderBtn.AddThemeStyleboxOverride("normal", BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceElevated, BmwMotorsportStyle.MBlueDark, 16, 8));
+        _trackBuilderBtn.Visible = false;
+        col.AddChild(_trackBuilderBtn);
 
         col.AddChild(new HSeparator());
 

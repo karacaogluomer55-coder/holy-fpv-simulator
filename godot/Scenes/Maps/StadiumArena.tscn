@@ -1,0 +1,221 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Maps/StadiumArenaController.cs" id="1_stadium_ctrl"]
+[ext_resource type="Script" path="res://Scripts/Maps/AtmosphereController.cs" id="2_atmo"]
+[ext_resource type="Script" path="res://Scripts/Maps/BandoMapColliders.cs" id="3_colliders"]
+[ext_resource type="Script" path="res://Scripts/Race/RaceCourseManager.cs" id="4_racemgr"]
+[ext_resource type="Shader" path="res://Assets/Shaders/stadium_ground.gdshader" id="5_groundshader"]
+[ext_resource type="PackedScene" path="res://Assets/Models/stadium_shell.glb" id="6_shell"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/stadium_turf_albedo.png" id="7_turf_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/stadium_turf_normal.png" id="8_turf_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/stadium_turf_roughness.png" id="9_turf_rgh"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/asphalt_wet_albedo.png" id="10_asph_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/asphalt_wet_normal.png" id="11_asph_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/asphalt_wet_roughness.png" id="12_asph_rgh"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_industrial_albedo.png" id="13_conc_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_industrial_normal.png" id="14_conc_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_industrial_roughness.png" id="15_conc_rgh"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/dirt_track_albedo.png" id="16_dirt_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/dirt_track_normal.png" id="17_dirt_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/dirt_track_roughness.png" id="18_dirt_rgh"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_stadium"]
+sky_top_color = Color(0.11, 0.24, 0.46, 1)
+sky_horizon_color = Color(0.96, 0.56, 0.28, 1)
+sky_curve = 0.14
+ground_bottom_color = Color(0.1, 0.11, 0.13, 1)
+ground_horizon_color = Color(0.58, 0.4, 0.28, 1)
+ground_curve = 0.08
+sun_angle_max = 28.0
+sun_curve = 0.08
+
+[sub_resource type="Sky" id="Sky_stadium"]
+sky_material = SubResource("ProceduralSkyMaterial_stadium")
+
+[sub_resource type="Environment" id="Environment_stadium"]
+background_mode = 2
+sky = SubResource("Sky_stadium")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.82
+ambient_light_energy = 0.58
+tonemap_mode = 3
+tonemap_exposure = 1.05
+tonemap_white = 6.0
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.15
+ssr_fade_out = 2.0
+ssr_depth_tolerance = 0.2
+ssao_enabled = true
+ssao_radius = 1.1
+ssao_intensity = 1.6
+ssao_detail = 0.55
+glow_enabled = true
+glow_intensity = 0.55
+glow_strength = 0.88
+glow_bloom = 0.14
+glow_hdr_threshold = 1.1
+fog_enabled = true
+fog_mode = 0
+fog_light_color = Color(0.9, 0.64, 0.44, 1)
+fog_light_energy = 0.72
+fog_sun_scatter = 0.35
+fog_density = 0.0014
+fog_sky_affect = 0.32
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0065
+volumetric_fog_albedo = Color(0.96, 0.82, 0.66, 1)
+volumetric_fog_emission = Color(0.12, 0.07, 0.04, 1)
+volumetric_fog_emission_energy = 0.12
+volumetric_fog_anisotropy = 0.62
+volumetric_fog_length = 150.0
+volumetric_fog_sky_affect = 0.22
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_stadium_ground"]
+shader = ExtResource("5_groundshader")
+shader_parameter/ground_preset = 0
+shader_parameter/world_size_x = 240.0
+shader_parameter/world_size_z = 180.0
+shader_parameter/puddle_wetness = 0.62
+shader_parameter/normal_depth = 1.05
+shader_parameter/turf_albedo = ExtResource("7_turf_alb")
+shader_parameter/turf_normal = ExtResource("8_turf_nrm")
+shader_parameter/turf_roughness = ExtResource("9_turf_rgh")
+shader_parameter/asphalt_albedo = ExtResource("10_asph_alb")
+shader_parameter/asphalt_normal = ExtResource("11_asph_nrm")
+shader_parameter/asphalt_roughness = ExtResource("12_asph_rgh")
+shader_parameter/concrete_albedo = ExtResource("13_conc_alb")
+shader_parameter/concrete_normal = ExtResource("14_conc_nrm")
+shader_parameter/concrete_roughness = ExtResource("15_conc_rgh")
+shader_parameter/dirt_albedo = ExtResource("16_dirt_alb")
+shader_parameter/dirt_normal = ExtResource("17_dirt_nrm")
+shader_parameter/dirt_roughness = ExtResource("18_dirt_rgh")
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_stadium_ground"]
+size = Vector2(240, 180)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_stadium_ground"]
+size = Vector3(240, 1, 180)
+
+[node name="StadiumArena" type="Node3D"]
+script = ExtResource("1_stadium_ctrl")
+
+[node name="AtmosphereController" type="Node" parent="."]
+script = ExtResource("2_atmo")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_stadium")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.559193, 0.283539, -0.779044, 0, 0.939693, 0.34202, 0.829038, -0.191255, 0.525469, 0, 50, 0)
+light_color = Color(1, 0.82, 0.58, 1)
+light_energy = 2.35
+shadow_enabled = true
+shadow_bias = 0.04
+directional_shadow_mode = 2
+directional_shadow_max_distance = 220.0
+
+[node name="SkyBounceLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.559193, -0.439385, 0.703065, 0, 0.848048, 0.529919, -0.829038, 0.296327, -0.474223, 0, 35, 0)
+light_color = Color(0.46, 0.66, 0.94, 1)
+light_energy = 0.3
+shadow_enabled = false
+
+[node name="ReflectionProbes" type="Node3D" parent="."]
+
+[node name="ProbeStadiumArena" type="ReflectionProbe" parent="ReflectionProbes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15, 0)
+update_mode = 1
+intensity = 1.12
+size = Vector3(210, 42, 150)
+box_projection = true
+interior = false
+ambient_mode = 1
+
+[node name="NightLights" type="Node3D" parent="."]
+
+[node name="StadiumTowerSpot_NW" type="SpotLight3D" parent="NightLights"]
+transform = Transform3D(-0.573576, 0.291947, -0.765502, 0, 0.934453, 0.356087, 0.819152, 0.204443, -0.53598, -96, 35.5, -66)
+visible = false
+light_color = Color(0.86, 0.93, 1, 1)
+light_energy = 26.0
+light_volumetric_fog_energy = 1.6
+spot_range = 175.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
+
+[node name="StadiumTowerSpot_NE" type="SpotLight3D" parent="NightLights"]
+transform = Transform3D(-0.573576, -0.291947, 0.765502, 0, 0.934453, 0.356087, -0.819152, 0.204443, -0.53598, 96, 35.5, -66)
+visible = false
+light_color = Color(0.86, 0.93, 1, 1)
+light_energy = 26.0
+light_volumetric_fog_energy = 1.6
+spot_range = 175.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
+
+[node name="StadiumTowerSpot_SW" type="SpotLight3D" parent="NightLights"]
+transform = Transform3D(0.573576, 0.291947, -0.765502, 0, 0.934453, 0.356087, 0.819152, -0.204443, 0.53598, -96, 35.5, 66)
+visible = false
+light_color = Color(0.95, 0.94, 0.88, 1)
+light_energy = 26.0
+light_volumetric_fog_energy = 1.6
+spot_range = 175.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
+
+[node name="StadiumTowerSpot_SE" type="SpotLight3D" parent="NightLights"]
+transform = Transform3D(0.573576, -0.291947, 0.765502, 0, 0.934453, 0.356087, -0.819152, -0.204443, 0.53598, 96, 35.5, 66)
+visible = false
+light_color = Color(0.95, 0.94, 0.88, 1)
+light_energy = 26.0
+light_volumetric_fog_energy = 1.6
+spot_range = 175.0
+spot_attenuation = 1.05
+spot_angle = 58.0
+spot_angle_attenuation = 0.65
+
+[node name="StadiumFieldFill_W" type="OmniLight3D" parent="NightLights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -42, 26, 0)
+visible = false
+light_color = Color(0.75, 0.88, 1, 1)
+light_energy = 7.5
+light_volumetric_fog_energy = 1.1
+omni_range = 85.0
+omni_attenuation = 1.1
+
+[node name="StadiumFieldFill_E" type="OmniLight3D" parent="NightLights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42, 26, 0)
+visible = false
+light_color = Color(0.75, 0.88, 1, 1)
+light_energy = 7.5
+light_volumetric_fog_energy = 1.1
+omni_range = 85.0
+omni_attenuation = 1.1
+
+[node name="GroundArena" type="StaticBody3D" parent="."]
+
+[node name="GroundMesh" type="MeshInstance3D" parent="GroundArena"]
+material_override = SubResource("ShaderMaterial_stadium_ground")
+mesh = SubResource("PlaneMesh_stadium_ground")
+
+[node name="GroundCollision" type="CollisionShape3D" parent="GroundArena"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("BoxShape3D_stadium_ground")
+
+[node name="StadiumShellContainer" type="Node3D" parent="."]
+script = ExtResource("3_colliders")
+
+[node name="StadiumShell" parent="StadiumShellContainer" instance=ExtResource("6_shell")]
+
+[node name="CustomObjects" type="Node3D" parent="."]
+
+[node name="SpawnPoint" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 18)
+
+[node name="RaceCourseManager" type="Node3D" parent="."]
+script = ExtResource("4_racemgr")
+AutoLoadDefaultCourse = false
