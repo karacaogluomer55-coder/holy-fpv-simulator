@@ -1,0 +1,179 @@
+using HolyFpv.Core.Input;
+using HolyFpv.Core.Physics;
+using HolyFpv.Core.Race;
+using HolyFpv.Core.UI;
+using Xunit;
+
+namespace HolyFpv.Core.Tests.UI;
+
+public sealed class OsdFormatterTests
+{
+    [Fact]
+    public void FormatVoltage_UsesInvariantDecimalsAndPerCellReadout()
+    {
+        string result = OsdFormatter.FormatVoltage(24.82f, 4.136f);
+        Assert.Equal("24.8V  4.14V/C", result);
+    }
+
+    [Fact]
+    public void FormatVoltage_ClampsNegativeAndNonFiniteValues()
+    {
+        Assert.Equal("0.0V  0.00V/C", OsdFormatter.FormatVoltage(float.NaN, -1.2f));
+    }
+
+    [Theory]
+    [InlineData(4.15f, false, OsdAlertLevel.Normal)]
+    [InlineData(3.60f, false, OsdAlertLevel.Normal)]
+    [InlineData(3.55f, false, OsdAlertLevel.Warning)]
+    [InlineData(3.45f, false, OsdAlertLevel.Warning)]
+    [InlineData(3.44f, false, OsdAlertLevel.Critical)]
+    [InlineData(3.20f, true, OsdAlertLevel.Normal)]
+    public void GetBatteryAlertLevel_MatchesLipoThresholds(
+        float cellVolts,
+        bool infiniteBattery,
+        OsdAlertLevel expected)
+    {
+        Assert.Equal(expected, OsdFormatter.GetBatteryAlertLevel(cellVolts, infiniteBattery));
+    }
+
+    [Theory]
+    [InlineData(0f, "00:00.00")]
+    [InlineData(24.314f, "00:24.31")]
+    [InlineData(65.089f, "01:05.09")]
+    [InlineData(125.999f, "02:06.00")]
+    [InlineData(-3.5f, "00:00.00")]
+    [InlineData(float.NaN, "00:00.00")]
+    public void FormatTimerMmSsCc_FormatsPreciseMotorsportClock(float seconds, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatTimerMmSsCc(seconds));
+    }
+
+    [Theory]
+    [InlineData(0f, "00:00")]
+    [InlineData(74.8f, "01:14")]
+    [InlineData(-1f, "00:00")]
+    public void FormatFlightClockMmSs_FormatsMinutesAndSeconds(float seconds, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatFlightClockMmSs(seconds));
+    }
+
+    [Theory]
+    [InlineData(-0.421f, "-0.42s")]
+    [InlineData(0.184f, "+0.18s")]
+    [InlineData(0.0f, "+0.00s")]
+    [InlineData(null, "")]
+    public void FormatSplitDelta_FormatsSignedSeconds(float? deltaSec, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatSplitDelta(deltaSec));
+    }
+
+    [Theory]
+    [InlineData(FlightMode.Acro, "ACRO")]
+    [InlineData(FlightMode.Angle, "ANGL")]
+    [InlineData(FlightMode.Horizon, "HRZN")]
+    public void FormatFlightModeTag_ReturnsBetaflightFourCharCode(FlightMode mode, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatFlightModeTag(mode));
+    }
+
+    [Theory]
+    [InlineData(ControllerKind.KeyboardMouse, true, "Keyboard + Mouse", "KBM")]
+    [InlineData(ControllerKind.FpvRadioHid, false, "RadioMaster Boxer", "FPV HID")]
+    [InlineData(ControllerKind.DualShockGamepad, false, "DualSense Wireless Controller", "DS5")]
+    [InlineData(ControllerKind.DualShockGamepad, false, "DualShock 4", "DS4")]
+    [InlineData(ControllerKind.DualShockGamepad, false, "Xbox Wireless Controller", "GAMEPAD")]
+    public void FormatControllerTag_IdentifiesControllerFamily(
+        ControllerKind kind,
+        bool usingKbm,
+        string deviceName,
+        string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatControllerTag(kind, usingKbm, deviceName));
+    }
+
+    [Fact]
+    public void FormatTelemetryReadouts_HandleSpeedAltitudeThrottleCurrentAndCamera()
+    {
+        Assert.Equal("86 KM/H", OsdFormatter.FormatSpeedKmh(23.89f));
+        Assert.Equal("14.2M", OsdFormatter.FormatAltitudeM(14.24f));
+        Assert.Equal("48%", OsdFormatter.FormatThrottlePercent(0.484f));
+        Assert.Equal("42.5A", OsdFormatter.FormatCurrent(42.52f));
+        Assert.Equal("FPV 25°", OsdFormatter.FormatCameraTag("Fpv", 25f));
+        Assert.Equal("CHASE", OsdFormatter.FormatCameraTag("Chase", 25f));
+        Assert.Equal("LOS", OsdFormatter.FormatCameraTag("LineOfSight", 25f));
+    }
+
+    [Fact]
+    public void FormatRaceReadouts_FormatGatesLapsAndCountdown()
+    {
+        Assert.Equal("GATE 04/14", OsdFormatter.FormatGateProgress(3, 14));
+        Assert.Equal("GATE 01/14", OsdFormatter.FormatGateProgress(0, 14));
+        Assert.Equal("LAP 2/3", OsdFormatter.FormatLapTag(RaceFormat.ThreeLapRace, 2, 3));
+        Assert.Equal("HOTLAP L2", OsdFormatter.FormatLapTag(RaceFormat.RollingHotlap, 2, 0));
+        Assert.Equal("3", OsdFormatter.FormatCountdownText(2.4f, 0f));
+        Assert.Equal("1", OsdFormatter.FormatCountdownText(0.2f, 0f));
+        Assert.Equal("GO!", OsdFormatter.FormatCountdownText(0f, 0.5f));
+        Assert.Equal(string.Empty, OsdFormatter.FormatCountdownText(0f, 0f));
+    }
+
+    [Fact]
+    public void GetPrimaryAlert_PrioritizesDamageTurtlePreArmDisarmedAndBattery()
+    {
+        var damaged = new FlightState
+        {
+            IsArmed = true,
+            MotorBroken = [true, false, false, false],
+            CellVoltage = 4.1f,
+        };
+        OsdAlert? alert1 = OsdFormatter.GetPrimaryAlert(damaged, infiniteBattery: true, damageEnabled: true);
+        Assert.NotNull(alert1);
+        Assert.Equal("MOTOR DAMAGED", alert1!.Value.Message);
+        Assert.Equal(OsdAlertLevel.Critical, alert1.Value.Level);
+
+        var throttleHigh = new FlightState
+        {
+            IsArmed = false,
+            PreArmBlockedReason = "THROTTLE HIGH",
+            CellVoltage = 4.1f,
+        };
+        OsdAlert? alert2 = OsdFormatter.GetPrimaryAlert(throttleHigh, infiniteBattery: true, damageEnabled: false);
+        Assert.NotNull(alert2);
+        Assert.Equal("THROTTLE HIGH", alert2!.Value.Message);
+        Assert.Equal(OsdAlertLevel.Warning, alert2.Value.Level);
+
+        var turtle = new FlightState
+        {
+            IsArmed = true,
+            IsTurtleActive = true,
+            CellVoltage = 4.1f,
+        };
+        OsdAlert? alert3 = OsdFormatter.GetPrimaryAlert(turtle, infiniteBattery: true, damageEnabled: false);
+        Assert.NotNull(alert3);
+        Assert.Equal("TURTLE MODE", alert3!.Value.Message);
+
+        var lowBatt = new FlightState
+        {
+            IsArmed = true,
+            CellVoltage = 3.40f,
+        };
+        OsdAlert? alert4 = OsdFormatter.GetPrimaryAlert(lowBatt, infiniteBattery: false, damageEnabled: false);
+        Assert.NotNull(alert4);
+        Assert.Equal("LOW BATTERY", alert4!.Value.Message);
+        Assert.Equal(OsdAlertLevel.Critical, alert4.Value.Level);
+
+        var healthy = new FlightState
+        {
+            IsArmed = true,
+            CellVoltage = 4.05f,
+        };
+        Assert.Null(OsdFormatter.GetPrimaryAlert(healthy, infiniteBattery: false, damageEnabled: true));
+    }
+
+    [Fact]
+    public void CycleVerbosity_RotatesFullMinimalOff()
+    {
+        Assert.Equal(OsdVerbosity.Minimal, OsdFormatter.CycleVerbosity(OsdVerbosity.Full));
+        Assert.Equal(OsdVerbosity.Off, OsdFormatter.CycleVerbosity(OsdVerbosity.Minimal));
+        Assert.Equal(OsdVerbosity.Full, OsdFormatter.CycleVerbosity(OsdVerbosity.Off));
+    }
+}
