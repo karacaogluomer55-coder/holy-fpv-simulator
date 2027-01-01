@@ -238,4 +238,63 @@ public sealed class OsdFormatterTests
         // Existing 3-argument call site stays source-compatible and returns null when healthy.
         Assert.Null(OsdFormatter.GetPrimaryAlert(armedHealthy, infiniteBattery: false, damageEnabled: true));
     }
+
+    [Theory]
+    [InlineData(0f, "0 MAH")]
+    [InlineData(311.6f, "312 MAH")]
+    [InlineData(1299.4f, "1299 MAH")]
+    [InlineData(-42.5f, "0 MAH")]
+    [InlineData(float.NaN, "0 MAH")]
+    [InlineData(float.PositiveInfinity, "0 MAH")]
+    [InlineData(float.NegativeInfinity, "0 MAH")]
+    public void FormatMahDrawn_FormatsRoundedNonNegativeMah(float mahDrawn, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatMahDrawn(mahDrawn));
+    }
+
+    [Theory]
+    [InlineData(98.2f, 99.1f, "R:1:600", "R:1:600  RSSI 98%  LQ 2:99")]
+    [InlineData(100f, 100f, "R:4:25", "R:4:25  RSSI 100%  LQ 2:100")]
+    [InlineData(130f, 145f, "R:1:600", "R:1:600  RSSI 100%  LQ 2:100")]
+    [InlineData(-10f, -5f, "R:1:600", "R:1:600  RSSI 0%  LQ 2:0")]
+    [InlineData(float.NaN, float.PositiveInfinity, "R:1:600", "R:1:600  RSSI 0%  LQ 2:0")]
+    [InlineData(74.6f, 88.4f, "  ", "R:1:600  RSSI 75%  LQ 2:88")]
+    public void FormatAnalogLinkLine_FormatsChannelRssiAndElrsLq(
+        float rssiPercent,
+        float lqPercent,
+        string channelShort,
+        string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatAnalogLinkLine(rssiPercent, lqPercent, channelShort));
+    }
+
+    [Fact]
+    public void FormatAnalogLinkLine_DefaultChannelMatchesRaceband1600Mw()
+    {
+        Assert.Equal("R:1:600  RSSI 98%  LQ 2:99", OsdFormatter.FormatAnalogLinkLine(98f, 99f));
+    }
+
+    [Theory]
+    [InlineData("freestyle_5in_6s", "HOLY-5\"")]
+    [InlineData("FREESTYLE_5IN_6S", "HOLY-5\"")]
+    [InlineData("race_5in_6s", "HOLY-R5")]
+    [InlineData("cinewhoop_35in_4s", "HOLY-35")]
+    [InlineData("bandit_6s", "BANDIT-6S")]
+    [InlineData("my_custom_freestyle_quad", "MY-CUSTOM")]
+    [InlineData("  custom   quad!! 7in ", "CUSTOM-QUA")]
+    [InlineData("", "HOLY-FPV")]
+    [InlineData("   ", "HOLY-FPV")]
+    [InlineData("___---___", "HOLY-FPV")]
+    public void FormatCraftCallsign_MapsStockAndSanitizesCustomIds(string presetId, string expected)
+    {
+        string result = OsdFormatter.FormatCraftCallsign(presetId);
+        Assert.Equal(expected, result);
+        Assert.True(result.Length <= 10, $"Expected callsign length <= 10, got '{result}' ({result.Length}).");
+    }
+
+    [Fact]
+    public void FormatCraftCallsign_HandlesNullPresetId()
+    {
+        Assert.Equal("HOLY-FPV", OsdFormatter.FormatCraftCallsign(null!));
+    }
 }

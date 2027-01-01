@@ -147,14 +147,15 @@ public partial class StickOverlay : Control
         if (ShowLabels)
         {
             Font font = BmwMotorsportStyle.GetMonoFont();
+            int fontSize = BoxSize < 58f ? 9 : 10;
             DrawString(
                 font,
-                new Vector2(rect.Position.X, rect.End.Y + 12f),
+                new Vector2(rect.Position.X - 6f, rect.End.Y + 12f),
                 caption,
                 HorizontalAlignment.Center,
-                rect.Size.X,
-                10,
-                new Color(0.75f, 0.75f, 0.75f, 0.85f));
+                rect.Size.X + 12f,
+                fontSize,
+                new Color(0.82f, 0.85f, 0.88f, 0.90f));
         }
     }
 }

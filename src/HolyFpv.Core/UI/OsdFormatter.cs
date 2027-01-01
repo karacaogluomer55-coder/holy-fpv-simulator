@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
+using HolyFpv.Core.Presets;
 using HolyFpv.Core.Race;
 
 namespace HolyFpv.Core.UI;
@@ -227,6 +229,74 @@ public static class OsdFormatter
         return string.IsNullOrEmpty(trimmedLabel)
             ? string.Create(CultureInfo.InvariantCulture, $"RSSI {pct}%")
             : string.Create(CultureInfo.InvariantCulture, $"RSSI {pct}%  {trimmedLabel}");
+    }
+
+    public static string FormatMahDrawn(float mahDrawn)
+    {
+        float safeMah = SanitizeNonNegative(mahDrawn);
+        int rounded = (int)MathF.Round(safeMah);
+        return string.Create(CultureInfo.InvariantCulture, $"{rounded} MAH");
+    }
+
+    public static string FormatAnalogLinkLine(
+        float rssiPercent,
+        float lqPercent,
+        string channelShort = "R:1:600")
+    {
+        float safeRssi = float.IsFinite(rssiPercent) ? Math.Clamp(rssiPercent, 0f, 100f) : 0f;
+        float safeLq = float.IsFinite(lqPercent) ? Math.Clamp(lqPercent, 0f, 100f) : 0f;
+        int rssiPct = (int)MathF.Round(safeRssi);
+        int lqPct = (int)MathF.Round(safeLq);
+        string channel = string.IsNullOrWhiteSpace(channelShort) ? "R:1:600" : channelShort.Trim();
+        return string.Create(CultureInfo.InvariantCulture, $"{channel}  RSSI {rssiPct}%  LQ 2:{lqPct}");
+    }
+
+    public static string FormatCraftCallsign(string presetId)
+    {
+        if (string.IsNullOrWhiteSpace(presetId))
+        {
+            return "HOLY-FPV";
+        }
+
+        string trimmed = presetId.Trim();
+        if (string.Equals(trimmed, DronePresetCatalog.Freestyle5In6SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return "HOLY-5\"";
+        }
+
+        if (string.Equals(trimmed, DronePresetCatalog.Race5In6SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return "HOLY-R5";
+        }
+
+        if (string.Equals(trimmed, DronePresetCatalog.Cinewhoop35In4SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return "HOLY-35";
+        }
+
+        var sb = new StringBuilder(10);
+        bool prevDash = true;
+        for (int i = 0; i < trimmed.Length && sb.Length < 10; i++)
+        {
+            char c = trimmed[i];
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                sb.Append(char.ToUpperInvariant(c));
+                prevDash = false;
+            }
+            else if ((c == '-' || c == '_' || char.IsWhiteSpace(c)) && !prevDash)
+            {
+                sb.Append('-');
+                prevDash = true;
+            }
+        }
+
+        while (sb.Length > 0 && sb[^1] == '-')
+        {
+            sb.Length--;
+        }
+
+        return sb.Length > 0 ? sb.ToString() : "HOLY-FPV";
     }
 
     public static OsdAlertLevel EvaluateRssiSeverity(float rssiPercent)

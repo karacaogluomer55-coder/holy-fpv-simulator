@@ -1220,8 +1220,25 @@ public partial class HeadlessSimTest : Node3D
 
         main.ApplyTimeOfDay(TimeOfDayPreset.GoldenHour);
 
-        // 3. 3D Concrete Wall VTX Occlusion RSSI drop + Clean zero-static + ResetToSpawn 99% restore
+        // 3. 3D Concrete Wall VTX Occlusion RSSI drop + Clean zero-static + Analog 4:3 OSD safe-margin + ResetToSpawn 99% restore
         main.StartFreestyle();
+        main.ApplyVideoSettings(VideoFeedMode.AnalogVtx, 1.0f);
+
+        if (main.Osd.VideoMode != VideoFeedMode.AnalogVtx
+            || !main.Osd.GoggleMaskEnabled
+            || main.Osd.SafeMarginLeft < 100f)
+        {
+            Fail($"Check 10 FAILED: Expected Analog 4:3 OSD safe margin >= 100px, got mode={main.Osd.VideoMode}, mask={main.Osd.GoggleMaskEnabled}, marginL={main.Osd.SafeMarginLeft:F1}px.");
+            return false;
+        }
+
+        main.ApplyVideoSettings(VideoFeedMode.DigitalHd, 1.0f);
+        if (main.Osd.VideoMode != VideoFeedMode.DigitalHd || main.Osd.SafeMarginLeft > 22f)
+        {
+            Fail($"Check 10 FAILED: Expected DigitalHd full 16:9 OSD margin <= 22px, got mode={main.Osd.VideoMode}, marginL={main.Osd.SafeMarginLeft:F1}px.");
+            return false;
+        }
+
         main.ApplyVideoSettings(VideoFeedMode.AnalogVtx, 1.0f);
 
         DroneRig drone = main.Drone;
