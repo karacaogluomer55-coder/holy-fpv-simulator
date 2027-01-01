@@ -33,7 +33,7 @@
       descKey: 'cap_4_desc'
     },
     {
-      src: 'screenshots/v31_07_track_builder.png',
+      src: 'screenshots/v31_07_track_builder_drawer.png',
       altEn: 'Stadium Track Builder with single collapsible BUILD PAINT GROUND drawer leaving 80 percent open 3D viewport',
       altTr: 'Ekranın yüzde 80inden fazlasını açık bırakan tek katlanabilir çekmeceli Stadyum Pist Editörü',
       descKey: 'cap_5_desc'

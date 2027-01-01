@@ -53,7 +53,7 @@
       <p align="center"><b>5-Tab Left-Rail Settings</b> — Focused tabs (<code>DISPLAY</code>, <code>GOGGLE &amp; VIDEO</code>, <code>WORLD &amp; WIND</code>, <code>AUDIO</code>, <code>CONTROLS</code>) with zero clutter</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/v31_07_track_builder.png" alt="HOLY FPV v3.1 — Single Collapsible Drawer Stadium Track Builder" />
+      <img src="docs/screenshots/v31_07_track_builder_drawer.png" alt="HOLY FPV v3.1 — Single Collapsible Drawer Stadium Track Builder" />
       <p align="center"><b>Single-Drawer Stadium Track Builder</b> — Collapsible <code>BUILD / PAINT / GROUND</code> drawer leaving 80%+ open 3D stadium viewport</p>
     </td>
   </tr>
