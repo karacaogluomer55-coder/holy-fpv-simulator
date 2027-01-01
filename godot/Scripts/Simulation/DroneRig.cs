@@ -42,10 +42,15 @@ public partial class DroneRig : RigidBody3D
     private const float DefaultFriction = 0.65f;
 
     private const int VtxRaycastTickInterval = 4; // ~60 Hz at 240 Hz physics
+    private const int GroundRaycastTickInterval = 4; // ~60 Hz at 240 Hz physics
+    private const int ShelterRaycastTickInterval = 16; // ~15 Hz at 240 Hz physics
     private const int VtxMaxOccluders = 4;
     private const float VtxOccluderStepPastM = 0.85f;
     private const float PropwashMaxAltitudeM = 2.2f;
     private const float PropwashMinThrottle = 0.20f;
+    private const float ShelterRaycastHeightM = 18.0f;
+    private const float IndoorShelterFactor = 0.90f;
+    private const float ShelterSmoothTauSec = 0.25f;
 
     private static readonly string[] PropNodeNames = ["Prop_FL", "Prop_FR", "Prop_RL", "Prop_RR"];
 
@@ -71,7 +76,20 @@ public partial class DroneRig : RigidBody3D
     private VideoFeedMode _videoMode = VideoFeedMode.AnalogVtx;
     private float _analogStaticScale = 1.0f;
     private int _vtxRaycastTickCounter;
+    private int _groundRaycastTickCounter = GroundRaycastTickInterval;
+    private int _shelterRaycastTickCounter = ShelterRaycastTickInterval;
     private int _cachedOccluderCount;
+    private float _cachedAltitudeAboveSurface = float.PositiveInfinity;
+    private bool _hasGroundSurfaceHit;
+    private Vector3 _cachedGroundHitPos;
+    private float _targetShelterFactor;
+    private float _cachedShelterFactor;
+    private bool _shelterSampled;
+    private float _windClockSec;
+    private global::Godot.Collections.Array<Rid>? _selfExcludeArray;
+    private PhysicsRayQueryParameters3D? _vtxRayQuery;
+    private PhysicsRayQueryParameters3D? _groundRayQuery;
+    private PhysicsRayQueryParameters3D? _shelterRayQuery;
     private bool _hasSpawnTransform;
     private float _lastCameraShake;
     private float _impactCooldownSec;
@@ -154,6 +172,12 @@ public partial class DroneRig : RigidBody3D
 
     public bool AutoResetOnTrigger { get; set; } = true;
 
+    public WindPreset WindPreset { get; set; } = WindPreset.LightBreeze;
+
+    public float CachedAltitudeAboveSurface => _cachedAltitudeAboveSurface;
+
+    public float CachedShelterFactor => _cachedShelterFactor;
+
     public override void _Ready()
     {
         EnsureInitialized();
@@ -183,6 +207,15 @@ public partial class DroneRig : RigidBody3D
         Quaternion bodyQuat = GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();
         Vector3 localAngVel = bodyQuat.Inverse() * AngularVelocity;
 
+        _windClockSec += dt;
+        UpdateEnvironmentSensors(dt);
+
+        NumVec3 windWorld = WindModel.SampleWindWorld(
+            ToNumerics(GlobalPosition),
+            _windClockSec,
+            WindPreset,
+            _cachedShelterFactor);
+
         var currentState = new FlightState
         {
             Position = ToNumerics(GlobalPosition),
@@ -200,7 +233,9 @@ public partial class DroneRig : RigidBody3D
             InfiniteBattery,
             RequireManualArm,
             dt,
-            substeps: 2);
+            substeps: 2,
+            heightAboveSurfaceMeters: _cachedAltitudeAboveSurface,
+            windVelocityWorld: windWorld);
 
         ApplyCentralForce(ToGodot(output.WorldForce));
         ApplyTorque(ToGodot(output.WorldTorque));
@@ -260,9 +295,10 @@ public partial class DroneRig : RigidBody3D
         EnsureInitialized();
         float dt = (float)delta;
         float speedMps = LinearVelocity.Length();
+        float airspeedMps = (LinearVelocity - ToGodot(CurrentTelemetry.AmbientWindWorld)).Length();
 
         _cameraRig!.UpdateCamera(this, _lastCameraShake, speedMps, dt);
-        _audioEngine!.UpdateAudio(CurrentTelemetry, speedMps, dt);
+        _audioEngine!.UpdateAudio(CurrentTelemetry, airspeedMps, dt);
         UpdatePropwashDust();
     }
 
@@ -336,6 +372,15 @@ public partial class DroneRig : RigidBody3D
         _impactCooldownSec = 0f;
         _cachedOccluderCount = 0;
         _vtxRaycastTickCounter = 0;
+        _groundRaycastTickCounter = GroundRaycastTickInterval;
+        _shelterRaycastTickCounter = ShelterRaycastTickInterval;
+        _cachedAltitudeAboveSurface = float.PositiveInfinity;
+        _hasGroundSurfaceHit = false;
+        _cachedGroundHitPos = Vector3.Zero;
+        _targetShelterFactor = 0f;
+        _cachedShelterFactor = 0f;
+        _shelterSampled = false;
+        _windClockSec = 0f;
 
         if (_propwashDust is not null && GodotObject.IsInstanceValid(_propwashDust))
         {
@@ -399,6 +444,109 @@ public partial class DroneRig : RigidBody3D
         _cameraRig!.ApplyVtxSignal(state);
     }
 
+    private global::Godot.Collections.Array<Rid> GetSelfExcludeArray()
+    {
+        _selfExcludeArray ??= new global::Godot.Collections.Array<Rid>();
+
+        Rid selfRid = GetRid();
+        if (selfRid.IsValid)
+        {
+            if (_selfExcludeArray.Count == 0)
+            {
+                _selfExcludeArray.Add(selfRid);
+            }
+            else if (_selfExcludeArray[0] != selfRid)
+            {
+                _selfExcludeArray[0] = selfRid;
+            }
+        }
+
+        return _selfExcludeArray;
+    }
+
+    private void UpdateEnvironmentSensors(float dt)
+    {
+        if (!IsInsideTree())
+        {
+            _cachedAltitudeAboveSurface = float.PositiveInfinity;
+            _hasGroundSurfaceHit = false;
+            return;
+        }
+
+        PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
+        if (spaceState is null)
+        {
+            return;
+        }
+
+        global::Godot.Collections.Array<Rid> exclude = GetSelfExcludeArray();
+
+        _groundRaycastTickCounter++;
+        if (_groundRaycastTickCounter >= GroundRaycastTickInterval)
+        {
+            _groundRaycastTickCounter = 0;
+
+            _groundRayQuery ??= new PhysicsRayQueryParameters3D
+            {
+                CollisionMask = 1,
+                CollideWithBodies = true,
+                CollideWithAreas = false,
+                HitFromInside = false,
+            };
+
+            _groundRayQuery.From = GlobalPosition;
+            _groundRayQuery.To = GlobalPosition + new Vector3(0f, -(PropwashMaxAltitudeM + 0.25f), 0f);
+            _groundRayQuery.Exclude = exclude;
+
+            global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(_groundRayQuery);
+            if (hit.Count > 0)
+            {
+                Vector3 hitPos = (Vector3)hit["position"];
+                _cachedAltitudeAboveSurface = MathF.Max(0f, GlobalPosition.Y - hitPos.Y);
+                _cachedGroundHitPos = hitPos;
+                _hasGroundSurfaceHit = true;
+            }
+            else
+            {
+                _cachedAltitudeAboveSurface = float.PositiveInfinity;
+                _hasGroundSurfaceHit = false;
+            }
+        }
+
+        _shelterRaycastTickCounter++;
+        if (_shelterRaycastTickCounter >= ShelterRaycastTickInterval)
+        {
+            _shelterRaycastTickCounter = 0;
+
+            _shelterRayQuery ??= new PhysicsRayQueryParameters3D
+            {
+                CollisionMask = 1,
+                CollideWithBodies = true,
+                CollideWithAreas = false,
+                HitFromInside = false,
+            };
+
+            _shelterRayQuery.From = GlobalPosition;
+            _shelterRayQuery.To = GlobalPosition + new Vector3(0f, ShelterRaycastHeightM, 0f);
+            _shelterRayQuery.Exclude = exclude;
+
+            global::Godot.Collections.Dictionary roofHit = spaceState.IntersectRay(_shelterRayQuery);
+            _targetShelterFactor = roofHit.Count > 0 ? IndoorShelterFactor : 0f;
+
+            if (!_shelterSampled)
+            {
+                _cachedShelterFactor = _targetShelterFactor;
+                _shelterSampled = true;
+            }
+        }
+
+        if (_shelterSampled && dt > 0f)
+        {
+            float alpha = 1f - MathF.Exp(-dt / ShelterSmoothTauSec);
+            _cachedShelterFactor += (_targetShelterFactor - _cachedShelterFactor) * alpha;
+        }
+    }
+
     private int CountVtxOccluders(Vector3 from, Vector3 to)
     {
         if (!IsInsideTree())
@@ -420,7 +568,16 @@ public partial class DroneRig : RigidBody3D
         }
 
         Vector3 dir = delta / totalDist;
-        var exclude = new global::Godot.Collections.Array<Rid> { GetRid() };
+        global::Godot.Collections.Array<Rid> exclude = GetSelfExcludeArray();
+        _vtxRayQuery ??= new PhysicsRayQueryParameters3D
+        {
+            CollisionMask = 1,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            HitFromInside = false,
+        };
+        _vtxRayQuery.Exclude = exclude;
+
         Vector3 cursor = from;
         int occluders = 0;
 
@@ -432,12 +589,10 @@ public partial class DroneRig : RigidBody3D
                 break;
             }
 
-            var query = PhysicsRayQueryParameters3D.Create(cursor, to, collisionMask: 1, exclude: exclude);
-            query.CollideWithBodies = true;
-            query.CollideWithAreas = false;
-            query.HitFromInside = false;
+            _vtxRayQuery.From = cursor;
+            _vtxRayQuery.To = to;
 
-            global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(query);
+            global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(_vtxRayQuery);
             if (hit.Count == 0)
             {
                 break;
@@ -471,50 +626,20 @@ public partial class DroneRig : RigidBody3D
             avgThrottle = (MathF.Abs(motorNorm[0]) + MathF.Abs(motorNorm[1]) + MathF.Abs(motorNorm[2]) + MathF.Abs(motorNorm[3])) * 0.25f;
         }
 
-        if (avgThrottle <= PropwashMinThrottle)
+        if (avgThrottle <= PropwashMinThrottle || !_hasGroundSurfaceHit)
         {
             _propwashDust.Emitting = false;
             return;
         }
 
-        float altitudeM = GlobalPosition.Y;
-        Vector3 dustPos = new(GlobalPosition.X, 0.06f, GlobalPosition.Z);
-
-        if (IsInsideTree())
-        {
-            PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
-            if (spaceState is not null)
-            {
-                Vector3 rayEnd = GlobalPosition + new Vector3(0f, -(PropwashMaxAltitudeM + 0.25f), 0f);
-                var query = PhysicsRayQueryParameters3D.Create(
-                    GlobalPosition,
-                    rayEnd,
-                    collisionMask: 1,
-                    exclude: new global::Godot.Collections.Array<Rid> { GetRid() });
-                query.CollideWithBodies = true;
-                query.CollideWithAreas = false;
-
-                global::Godot.Collections.Dictionary hit = spaceState.IntersectRay(query);
-                if (hit.Count > 0)
-                {
-                    Vector3 hitPos = (Vector3)hit["position"];
-                    altitudeM = MathF.Max(0f, GlobalPosition.Y - hitPos.Y);
-                    dustPos = hitPos + new Vector3(0f, 0.06f, 0f);
-                }
-                else
-                {
-                    _propwashDust.Emitting = false;
-                    return;
-                }
-            }
-        }
-
-        if (altitudeM >= PropwashMaxAltitudeM)
+        float altitudeM = _cachedAltitudeAboveSurface;
+        if (!float.IsFinite(altitudeM) || altitudeM >= PropwashMaxAltitudeM)
         {
             _propwashDust.Emitting = false;
             return;
         }
 
+        Vector3 dustPos = _cachedGroundHitPos + new Vector3(0f, 0.06f, 0f);
         float proximity = 1f - Math.Clamp(altitudeM / PropwashMaxAltitudeM, 0f, 1f);
         float intensity = Math.Clamp(((avgThrottle - PropwashMinThrottle) / (1f - PropwashMinThrottle)) * proximity, 0.05f, 1f);
 

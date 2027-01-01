@@ -88,7 +88,9 @@ public sealed class QuadPhysicsStepper
         bool infiniteBattery,
         bool requireManualArm,
         float dt,
-        int substeps = 2)
+        int substeps = 2,
+        float heightAboveSurfaceMeters = float.PositiveInfinity,
+        Vector3 windVelocityWorld = default)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(quad);
@@ -105,6 +107,10 @@ public sealed class QuadPhysicsStepper
         Vector3 vel = SanitizeVector(current.LinearVelocity);
         Quaternion ori = SanitizeQuaternion(current.Orientation);
         Vector3 angVelLocal = SanitizeVector(current.AngularVelocityLocal);
+        Vector3 safeWindWorld = SanitizeVector(windVelocityWorld);
+
+        float propRadiusM = GroundEffectModel.EstimatePropRadiusMeters(quad);
+        float baseGroundEffect = GroundEffectModel.ComputeThrustMultiplier(heightAboveSurfaceMeters, propRadiusM);
 
         FlightMode activeMode = input.RequestedFlightMode ?? current.FlightMode;
 
@@ -127,7 +133,16 @@ public sealed class QuadPhysicsStepper
 
         if (!float.IsFinite(dt) || dt <= 0f)
         {
-            FlightState unchanged = BuildFlightState(pos, vel, ori, angVelLocal, propwashLevel: 0f, activeMode);
+            FlightState unchanged = BuildFlightState(
+                pos,
+                vel,
+                ori,
+                angVelLocal,
+                propwashLevel: 0f,
+                activeMode,
+                damageEnabled,
+                groundEffectFactor: baseGroundEffect,
+                ambientWindWorld: safeWindWorld);
             return new PhysicsStepOutput(
                 WorldForce: Vector3.Zero,
                 GravityForceWorld: gravityWorld,
@@ -155,6 +170,7 @@ public sealed class QuadPhysicsStepper
         Vector3 accumWorldTorque = Vector3.Zero;
         Vector3 accumLocalTorque = Vector3.Zero;
         float lastPropwash = 0f;
+        float lastGroundEffect = 1.0f;
 
         ReadOnlySpan<float> activeEfficiency = damageEnabled
             ? _damage.MotorEfficiency
@@ -162,7 +178,8 @@ public sealed class QuadPhysicsStepper
 
         for (int s = 0; s < clampedSubsteps; s++)
         {
-            bool subInverted = Vector3.Transform(Vector3.UnitY, ori).Y < InvertedUpThreshold;
+            float uprightCos = Vector3.Transform(Vector3.UnitY, ori).Y;
+            bool subInverted = uprightCos < InvertedUpThreshold;
             bool turtleActive = armStatus.IsTurtleActive && subInverted;
 
             if (turtleActive)
@@ -198,13 +215,14 @@ public sealed class QuadPhysicsStepper
             // Update battery sag based on current motor speeds
             float voltageScale = _battery.Update(_motors.NormalizedSpeed, quad, infiniteBattery, subDt);
 
-            Vector3 localVel = Vector3.Transform(vel, Quaternion.Conjugate(ori));
+            Vector3 airVelWorld = SanitizeVector(vel - safeWindWorld);
+            Vector3 localAirVel = Vector3.Transform(airVelWorld, Quaternion.Conjugate(ori));
             MotorStepResult motorResult = _motors.Update(
                 motorTargets,
                 quad,
                 voltageScale,
                 activeEfficiency,
-                localVel.Y,
+                localAirVel.Y,
                 subDt);
 
             float avgMotorOut = 0.25f * (
@@ -213,11 +231,21 @@ public sealed class QuadPhysicsStepper
                 + MathF.Abs(_motors.NormalizedSpeed[2])
                 + MathF.Abs(_motors.NormalizedSpeed[3]));
 
-            AeroDragResult aeroResult = _aero.Compute(vel, ori, quad, avgMotorOut, subDt);
+            AeroDragResult aeroResult = _aero.Compute(airVelWorld, ori, quad, avgMotorOut, subDt);
             lastPropwash = aeroResult.PropwashLevel;
 
+            float effectiveGroundEffect = (uprightCos > 0f && motorResult.LocalForce.Y > 0f)
+                ? 1.0f + ((baseGroundEffect - 1.0f) * uprightCos)
+                : 1.0f;
+            lastGroundEffect = effectiveGroundEffect;
+
+            Vector3 localThrustWithGroundEffect = new(
+                motorResult.LocalForce.X,
+                motorResult.LocalForce.Y * effectiveGroundEffect,
+                motorResult.LocalForce.Z);
+
             Vector3 subLocalTorque = SanitizeVector(motorResult.LocalTorque + aeroResult.LocalPerturbationTorque);
-            Vector3 subWorldThrust = SanitizeVector(Vector3.Transform(motorResult.LocalForce, ori));
+            Vector3 subWorldThrust = SanitizeVector(Vector3.Transform(localThrustWithGroundEffect, ori));
             Vector3 subWorldDrag = SanitizeVector(aeroResult.WorldDragForce);
             Vector3 subWorldForce = SanitizeVector(subWorldThrust + subWorldDrag);
             Vector3 subWorldTorque = SanitizeVector(Vector3.Transform(subLocalTorque, ori));
@@ -277,7 +305,16 @@ public sealed class QuadPhysicsStepper
             0f,
             1f);
 
-        FlightState updatedState = BuildFlightState(pos, vel, ori, angVelLocal, lastPropwash, activeMode, damageEnabled);
+        FlightState updatedState = BuildFlightState(
+            pos,
+            vel,
+            ori,
+            angVelLocal,
+            lastPropwash,
+            activeMode,
+            damageEnabled,
+            groundEffectFactor: lastGroundEffect,
+            ambientWindWorld: safeWindWorld);
 
         return new PhysicsStepOutput(
             WorldForce: avgWorldForce,
@@ -449,7 +486,9 @@ public sealed class QuadPhysicsStepper
         Vector3 angVelLocal,
         float propwashLevel,
         FlightMode flightMode,
-        bool damageEnabled = true)
+        bool damageEnabled = true,
+        float groundEffectFactor = 1.0f,
+        Vector3 ambientWindWorld = default)
     {
         var rpms = new float[MotorModel.MotorCount];
         var normalized = new float[MotorModel.MotorCount];
@@ -491,6 +530,8 @@ public sealed class QuadPhysicsStepper
             PropBent = propBent,
             MotorBroken = motorBroken,
             VibrationLevel = damageEnabled ? _damage.VibrationLevel : 0f,
+            GroundEffectFactor = float.IsFinite(groundEffectFactor) ? groundEffectFactor : 1.0f,
+            AmbientWindWorld = SanitizeVector(ambientWindWorld),
         };
     }
 
