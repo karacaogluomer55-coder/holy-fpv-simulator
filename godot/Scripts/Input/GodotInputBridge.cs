@@ -55,7 +55,11 @@ public partial class GodotInputBridge : Node
     private bool _initialized;
     private bool _joySignalConnected;
     private ulong _lastPolledPhysicsFrame = ulong.MaxValue;
-    private int _discardMouseMotionFrames;
+    private int _discardMouseMotionRenderFrames;
+    private float _discardMouseMotionSec;
+
+    private bool IsDiscardingMouseWarp =>
+        _discardMouseMotionRenderFrames > 0 || _discardMouseMotionSec > 0f;
 
     public ControllerProfile ActiveProfile
     {
@@ -102,7 +106,7 @@ public partial class GodotInputBridge : Node
 
         if (@event is InputEventMouseMotion mouseMotion)
         {
-            if (!IsFlightInputPaused && UsingKeyboardMouse && _discardMouseMotionFrames <= 0)
+            if (!IsFlightInputPaused && UsingKeyboardMouse && !IsDiscardingMouseWarp)
             {
                 _accumulatedMouseDelta += mouseMotion.Relative;
             }
@@ -175,6 +179,24 @@ public partial class GodotInputBridge : Node
         }
     }
 
+    public override void _Process(double delta)
+    {
+        if (_discardMouseMotionRenderFrames > 0)
+        {
+            _discardMouseMotionRenderFrames--;
+            _accumulatedMouseDelta = Vector2.Zero;
+        }
+
+        if (_discardMouseMotionSec > 0f)
+        {
+            float dt = (float)delta;
+            _discardMouseMotionSec = float.IsFinite(dt) && dt > 0f
+                ? MathF.Max(0f, _discardMouseMotionSec - dt)
+                : 0f;
+            _accumulatedMouseDelta = Vector2.Zero;
+        }
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         EnsureInitialized();
@@ -197,9 +219,8 @@ public partial class GodotInputBridge : Node
 
         _lastPolledPhysicsFrame = currentFrame;
 
-        if (_discardMouseMotionFrames > 0)
+        if (IsDiscardingMouseWarp)
         {
-            _discardMouseMotionFrames--;
             _accumulatedMouseDelta = Vector2.Zero;
         }
 
@@ -312,7 +333,7 @@ public partial class GodotInputBridge : Node
         }
         else
         {
-            _discardMouseMotionFrames = 2;
+            ArmMouseWarpGuard();
             UpdateMouseCaptureState();
         }
     }
@@ -413,6 +434,7 @@ public partial class GodotInputBridge : Node
         }
 
         _initialized = true;
+        ProcessMode = ProcessModeEnum.Always;
         string calibrationPath = ProjectSettings.GlobalizePath("user://calibration.json");
         _calibrationStore = new CalibrationStore(calibrationPath);
         _savedProfile = _calibrationStore.Load();
@@ -493,6 +515,11 @@ public partial class GodotInputBridge : Node
 
         if (!IsFlightInputPaused && UsingKeyboardMouse)
         {
+            if (GodotInput.MouseMode != GodotInput.MouseModeEnum.Captured)
+            {
+                ArmMouseWarpGuard();
+            }
+
             _accumulatedMouseDelta = Vector2.Zero;
             GodotInput.MouseMode = GodotInput.MouseModeEnum.Captured;
         }
@@ -500,6 +527,13 @@ public partial class GodotInputBridge : Node
         {
             GodotInput.MouseMode = GodotInput.MouseModeEnum.Visible;
         }
+    }
+
+    private void ArmMouseWarpGuard()
+    {
+        _discardMouseMotionRenderFrames = 2;
+        _discardMouseMotionSec = 0.06f;
+        _accumulatedMouseDelta = Vector2.Zero;
     }
 
     private static bool IsKeyDown(Key key) => GodotInput.IsPhysicalKeyPressed(key);
