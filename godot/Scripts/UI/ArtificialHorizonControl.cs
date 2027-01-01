@@ -49,8 +49,8 @@ public partial class ArtificialHorizonControl : Control
         // Pixels per degree of pitch
         const float pxPerDeg = 2.6f;
         float pitchDeg = Mathf.RadToDeg(_pitchRad);
-        float cosR = MathF.Cos(-_rollRad);
-        float sinR = MathF.Sin(-_rollRad);
+        float cosR = MathF.Cos(_rollRad);
+        float sinR = MathF.Sin(_rollRad);
 
         Vector2 RotateLocal(float lx, float ly) =>
             new(center.X + (lx * cosR) - (ly * sinR), center.Y + (lx * sinR) + (ly * cosR));

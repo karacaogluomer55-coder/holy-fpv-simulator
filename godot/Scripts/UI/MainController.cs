@@ -191,6 +191,21 @@ public partial class MainController : Node3D
 
         Key key = keyEvent.PhysicalKeycode != Key.None ? keyEvent.PhysicalKeycode : keyEvent.Keycode;
 
+        if (_currentState == GameScreenState.Paused)
+        {
+            if (key == Key.R)
+            {
+                HandleResetRequested();
+                return;
+            }
+
+            if (key == Key.G && _activeFlightState == GameScreenState.FlyingFreestyle)
+            {
+                ToggleFreestyleGates();
+                return;
+            }
+        }
+
         if (_currentState == GameScreenState.FlyingFreestyle && key == Key.G)
         {
             ToggleFreestyleGates();
@@ -372,11 +387,11 @@ public partial class MainController : Node3D
 
         _drone!.SetInputPaused(true);
         _drone.Freeze = false;
-        GetTree().Paused = false;
         _drone.ResetToSpawn(_spawnTransform);
         _drone.CameraRig.FisheyeEnabled = false;
         _drone.CameraRig.ActiveCamera.Current = false;
         _orbitMenuCamera!.Current = true;
+        GetTree().Paused = true;
 
         RefreshMainMenuStatus();
         SyncScreenVisibility();
@@ -385,11 +400,7 @@ public partial class MainController : Node3D
     public void OpenTuning()
     {
         EnsureInitialized();
-        _subPanelReturnState = _currentState == GameScreenState.MainMenu
-            ? GameScreenState.MainMenu
-            : GameScreenState.Paused;
-        _currentState = GameScreenState.Tuning;
-        _drone!.SetInputPaused(true);
+        EnterSubPanel(GameScreenState.Tuning);
         _tuningPanel!.OpenWith(_activePreset, _simOptions);
         SyncScreenVisibility();
     }
@@ -397,24 +408,23 @@ public partial class MainController : Node3D
     public void OpenCalibration()
     {
         EnsureInitialized();
-        _subPanelReturnState = _currentState == GameScreenState.MainMenu
-            ? GameScreenState.MainMenu
-            : GameScreenState.Paused;
-        _currentState = GameScreenState.Calibration;
-        _drone!.SetInputPaused(true);
-        _calibrationWizard!.OpenWith(_drone.InputBridge);
+        EnterSubPanel(GameScreenState.Calibration);
+        _calibrationWizard!.OpenWith(_drone!.InputBridge);
         SyncScreenVisibility();
     }
 
     public void OpenSettings()
     {
         EnsureInitialized();
-        _subPanelReturnState = _currentState == GameScreenState.MainMenu
-            ? GameScreenState.MainMenu
-            : GameScreenState.Paused;
-        _currentState = GameScreenState.Settings;
-        _drone!.SetInputPaused(true);
+        EnterSubPanel(GameScreenState.Settings);
         SyncScreenVisibility();
+    }
+
+    public void ApplyPreset(QuadParameters preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        EnsureInitialized();
+        ApplyActivePreset(preset);
     }
 
     public void ShowRaceSummary(float totalTimeSec, float bestLapSec, bool isNewPb, bool isRanked)
@@ -524,6 +534,27 @@ public partial class MainController : Node3D
 
     // === Internal Orchestration ===
 
+    private void EnterSubPanel(GameScreenState targetPanel)
+    {
+        if (_currentState is GameScreenState.FlyingFreestyle or GameScreenState.FlyingTimeTrial)
+        {
+            _activeFlightState = _currentState;
+            _subPanelReturnState = GameScreenState.Paused;
+        }
+        else if (_currentState == GameScreenState.MainMenu)
+        {
+            _subPanelReturnState = GameScreenState.MainMenu;
+        }
+        else if (_currentState == GameScreenState.Paused)
+        {
+            _subPanelReturnState = GameScreenState.Paused;
+        }
+
+        _currentState = targetPanel;
+        _drone!.SetInputPaused(true);
+        GetTree().Paused = true;
+    }
+
     private void EnterActiveFlight(GameScreenState flightState)
     {
         _currentState = flightState;
@@ -600,9 +631,11 @@ public partial class MainController : Node3D
         else if (_currentState == GameScreenState.FlyingTimeTrial)
         {
             _currentRunLapTimes.Clear();
-            _drone!.ResetToSpawn(_spawnTransform);
+            _flightTimeSec = 0f;
+            _drone!.Freeze = false;
+            _drone.ResetToSpawn(_spawnTransform);
             _prevDronePos = _spawnTransform.Origin;
-            _raceManager!.RestartTimeTrial();
+            _raceManager!.StartTimeTrial(_activeRaceFormat, _activePreset.Id, IsActivePresetRankedStock());
             _osd!.ResetTransientState();
             _osd.ShowToast("TIME TRIAL RESTARTED", 1.4f);
         }
@@ -635,7 +668,38 @@ public partial class MainController : Node3D
     {
         _activePreset = preset;
         _drone!.ApplyPreset(preset);
+        SyncTimeTrialSessionForActivePreset();
         RefreshMainMenuStatus();
+    }
+
+    private void SyncTimeTrialSessionForActivePreset()
+    {
+        if (_raceManager is null || _activeFlightState != GameScreenState.FlyingTimeTrial)
+        {
+            return;
+        }
+
+        if (_raceManager.Session.State == RaceState.Idle)
+        {
+            return;
+        }
+
+        bool isRanked = IsActivePresetRankedStock();
+        bool presetIdChanged = !string.Equals(_raceManager.Session.DronePresetId, _activePreset.Id, StringComparison.OrdinalIgnoreCase);
+        bool rankedChanged = _raceManager.Session.IsRanked != isRanked;
+
+        if (!presetIdChanged && !rankedChanged)
+        {
+            return;
+        }
+
+        _currentRunLapTimes.Clear();
+        _flightTimeSec = 0f;
+        _drone!.Freeze = false;
+        _drone.ResetToSpawn(_spawnTransform);
+        _prevDronePos = _spawnTransform.Origin;
+        _raceManager.StartTimeTrial(_activeRaceFormat, _activePreset.Id, isRanked);
+        _osd?.ResetTransientState();
     }
 
     private void ApplyDroneSimOptions()
@@ -773,6 +837,7 @@ public partial class MainController : Node3D
             }
         }
 
+        _mapInstance.ProcessMode = ProcessModeEnum.Pausable;
         _raceManager = _mapInstance.GetNodeOrNull<RaceCourseManager>("RaceCourseManager");
         _sunLight = _mapInstance.GetNodeOrNull<DirectionalLight3D>("SunLight");
         _worldEnv = _mapInstance.GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
@@ -796,6 +861,7 @@ public partial class MainController : Node3D
             }
         }
 
+        _drone.ProcessMode = ProcessModeEnum.Pausable;
         _drone.AutoResetOnTrigger = false;
         IReadOnlyList<QuadParameters> loadedPresets = _presetStore.ListAll();
         _activePreset = loadedPresets.Count > 0 ? loadedPresets[0] : DronePresetCatalog.Freestyle5In6S;

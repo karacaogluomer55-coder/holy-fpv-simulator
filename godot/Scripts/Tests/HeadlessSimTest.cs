@@ -31,13 +31,21 @@ public partial class HeadlessSimTest : Node3D
         VerifyReset,
         HotSwapDamageAndCamera,
         FlyThroughGate0,
-        VerifyMainSceneAndUi,
+        VerifyMainSceneBoot,
+        VerifyMainFreestyleSpinUp,
+        VerifyMainPausedFreeze,
+        VerifyMainSceneComplete,
         Done,
     }
 
     private Node3D? _mapInstance;
     private RaceCourseManager? _raceManager;
     private DroneRig? _drone;
+    private MainController? _main;
+    private int _mainTickCounter;
+    private readonly float[] _pausedSnapshotRpms = new float[4];
+    private bool _pausedSnapshotArmed;
+    private Vector3 _pausedSnapshotPos;
 
     private TestPhase _phase = TestPhase.Warmup;
     private int _warmupTicks;
@@ -88,9 +96,27 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        if (_phase == TestPhase.VerifyMainSceneAndUi)
+        if (_phase == TestPhase.VerifyMainSceneBoot)
         {
-            RunVerifyMainSceneAndUiPhase();
+            RunVerifyMainSceneBootPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyMainFreestyleSpinUp)
+        {
+            RunVerifyMainFreestyleSpinUpPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyMainPausedFreeze)
+        {
+            RunVerifyMainPausedFreezePhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyMainSceneComplete)
+        {
+            RunVerifyMainSceneCompletePhase();
             return;
         }
 
@@ -480,7 +506,7 @@ public partial class HeadlessSimTest : Node3D
             _raceManager = null;
             _mapInstance = null;
 
-            _phase = TestPhase.VerifyMainSceneAndUi;
+            _phase = TestPhase.VerifyMainSceneBoot;
             return;
         }
 
@@ -490,7 +516,7 @@ public partial class HeadlessSimTest : Node3D
         }
     }
 
-    private void RunVerifyMainSceneAndUiPhase()
+    private void RunVerifyMainSceneBootPhase()
     {
         PackedScene? mainPacked = ResourceLoader.Load<PackedScene>(MainScenePath);
         if (mainPacked is null)
@@ -499,40 +525,85 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        var main = mainPacked.Instantiate<MainController>();
-        AddChild(main);
+        _main = mainPacked.Instantiate<MainController>();
+        AddChild(_main);
 
-        // 1. Verify clean MainMenu boot & CanvasLayer ordering (FPV=1, OSD=5, Menu=10)
-        if (main.CurrentState != GameScreenState.MainMenu || !main.MainMenu.Visible)
+        // 1. Verify clean MainMenu boot, Pausable world/drone, Always InputBridge/UI, CanvasLayer ordering
+        if (_main.CurrentState != GameScreenState.MainMenu || !_main.MainMenu.Visible || !GetTree().Paused)
         {
-            Fail($"Check 9 FAILED: Main.tscn did not boot into MainMenu (state={main.CurrentState}, visible={main.MainMenu.Visible}).");
+            Fail($"Check 9 FAILED: Main.tscn did not boot into paused MainMenu (state={_main.CurrentState}, visible={_main.MainMenu.Visible}, treePaused={GetTree().Paused}).");
             return;
         }
 
-        if (!main.Drone.InputBridge.IsFlightInputPaused)
+        if (!_main.Drone.InputBridge.IsFlightInputPaused)
         {
             Fail("Check 9 FAILED: Flight input must be paused while on MainMenu.");
             return;
         }
 
-        var osdLayer = main.GetNodeOrNull<CanvasLayer>("BetaflightOsdLayer");
-        var menuLayer = main.GetNodeOrNull<CanvasLayer>("MenuLayer");
+        var bandoNode = _main.GetNodeOrNull<Node3D>("BandoFactory");
+        if (bandoNode is null || bandoNode.ProcessMode != ProcessModeEnum.Pausable)
+        {
+            Fail($"Check 9 FAILED: Expected BandoFactory.ProcessMode==Pausable, got {bandoNode?.ProcessMode}.");
+            return;
+        }
+
+        if (_main.Drone.ProcessMode != ProcessModeEnum.Pausable)
+        {
+            Fail($"Check 9 FAILED: Expected DroneRig.ProcessMode==Pausable, got {_main.Drone.ProcessMode}.");
+            return;
+        }
+
+        if (_main.Drone.InputBridge.ProcessMode != ProcessModeEnum.Always)
+        {
+            Fail($"Check 9 FAILED: Expected InputBridge.ProcessMode==Always, got {_main.Drone.InputBridge.ProcessMode}.");
+            return;
+        }
+
+        var osdLayer = _main.GetNodeOrNull<CanvasLayer>("BetaflightOsdLayer");
+        var menuLayer = _main.GetNodeOrNull<CanvasLayer>("MenuLayer");
         if (osdLayer is null || osdLayer.Layer != 5 || menuLayer is null || menuLayer.Layer != 10)
         {
             Fail($"Check 9 FAILED: Expected CanvasLayers OSD=5 & Menu=10, got OSD={osdLayer?.Layer}, Menu={menuLayer?.Layer}.");
             return;
         }
 
-        // 2. MainMenu -> FlyingFreestyle
-        main.StartFreestyle();
-        if (main.CurrentState != GameScreenState.FlyingFreestyle || main.Drone.InputBridge.IsFlightInputPaused || GetTree().Paused)
+        // 2. MainMenu -> FlyingFreestyle and spin up motors for 15 real physics ticks
+        _main.StartFreestyle();
+        if (_main.CurrentState != GameScreenState.FlyingFreestyle || _main.Drone.InputBridge.IsFlightInputPaused || GetTree().Paused)
         {
-            Fail($"Check 9 FAILED: StartFreestyle state invalid (state={main.CurrentState}, inputPaused={main.Drone.InputBridge.IsFlightInputPaused}, treePaused={GetTree().Paused}).");
+            Fail($"Check 9 FAILED: StartFreestyle state invalid (state={_main.CurrentState}, inputPaused={_main.Drone.InputBridge.IsFlightInputPaused}, treePaused={GetTree().Paused}).");
             return;
         }
 
-        // 3. Review Focus #5: KBM Mouse-Stick Zeroing on Pause / Resume & Focus-Out
-        StickCommand deflected = main.Drone.InputBridge.KbmMapper.Update(
+        _main.Drone.InputBridge.SetSyntheticOverride(new StickCommand(Throttle: 0.70f, ArmSwitch: true));
+        _mainTickCounter = 0;
+        _phase = TestPhase.VerifyMainFreestyleSpinUp;
+    }
+
+    private void RunVerifyMainFreestyleSpinUpPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        _mainTickCounter++;
+        if (_mainTickCounter < 15)
+        {
+            return;
+        }
+
+        FlightState tel = _main.Drone.CurrentTelemetry;
+        if (!tel.IsArmed || tel.MotorRpms[0] < 3000f)
+        {
+            Fail($"Check 9 FAILED: Drone did not arm/spin up before pause freeze check (armed={tel.IsArmed}, rpm0={tel.MotorRpms[0]:F1}).");
+            return;
+        }
+
+        // Clear synthetic override and test Review Focus #5 KBM stick zeroing on Pause
+        _main.Drone.InputBridge.SetSyntheticOverride(null);
+        StickCommand deflected = _main.Drone.InputBridge.KbmMapper.Update(
             throttleUp: false, throttleDown: false, boost: false, cutThrottle: false,
             yawLeft: false, yawRight: false,
             mouseDeltaX: 140f, mouseDeltaY: -110f, dt: 1f / 60f);
@@ -542,13 +613,70 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        main.PauseFlight();
-        if (main.CurrentState != GameScreenState.Paused || !GetTree().Paused || !main.Drone.InputBridge.IsFlightInputPaused || !main.PauseMenu.Visible)
+        _main.PauseFlight();
+        if (_main.CurrentState != GameScreenState.Paused || !GetTree().Paused || !_main.Drone.InputBridge.IsFlightInputPaused || !_main.PauseMenu.Visible)
         {
-            Fail($"Check 9 FAILED: PauseFlight failed (state={main.CurrentState}, treePaused={GetTree().Paused}, inputPaused={main.Drone.InputBridge.IsFlightInputPaused}).");
+            Fail($"Check 9 FAILED: PauseFlight failed (state={_main.CurrentState}, treePaused={GetTree().Paused}, inputPaused={_main.Drone.InputBridge.IsFlightInputPaused}).");
             return;
         }
 
+        // Snapshot live motor RPMs, armed flag, and position right as pause begins
+        Array.Copy(_main.Drone.CurrentTelemetry.MotorRpms, _pausedSnapshotRpms, 4);
+        _pausedSnapshotArmed = _main.Drone.CurrentTelemetry.IsArmed;
+        _pausedSnapshotPos = _main.Drone.GlobalPosition;
+        _mainTickCounter = 0;
+        _phase = TestPhase.VerifyMainPausedFreeze;
+    }
+
+    private void RunVerifyMainPausedFreezePhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        _mainTickCounter++;
+        if (_mainTickCounter < 10)
+        {
+            return;
+        }
+
+        // Assert DroneRig stayed 100% frozen across 10 real physics frames while Paused!
+        FlightState telAfterPauseTicks = _main.Drone.CurrentTelemetry;
+        if (telAfterPauseTicks.IsArmed != _pausedSnapshotArmed)
+        {
+            Fail($"Check 9 FAILED: DroneRig armed state changed while Paused ({_pausedSnapshotArmed} -> {telAfterPauseTicks.IsArmed}).");
+            return;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            if (MathF.Abs(telAfterPauseTicks.MotorRpms[i] - _pausedSnapshotRpms[i]) > 1e-3f)
+            {
+                Fail($"Check 9 FAILED: DroneRig motor {i} RPM changed while Paused ({_pausedSnapshotRpms[i]:F1} -> {telAfterPauseTicks.MotorRpms[i]:F1}).");
+                return;
+            }
+        }
+
+        if (_main.Drone.GlobalPosition.DistanceTo(_pausedSnapshotPos) > 1e-4f)
+        {
+            Fail($"Check 9 FAILED: DroneRig moved while Paused ({_pausedSnapshotPos} -> {_main.Drone.GlobalPosition}).");
+            return;
+        }
+
+        _phase = TestPhase.VerifyMainSceneComplete;
+    }
+
+    private void RunVerifyMainSceneCompletePhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        MainController main = _main;
+
+        // Verify KBM stick zeroed on Pause & stays zeroed on Resume (Review Focus #5)
         StickCommand afterPause = main.Drone.InputBridge.KbmMapper.Update(
             throttleUp: false, throttleDown: false, boost: false, cutThrottle: false,
             yawLeft: false, yawRight: false,
@@ -576,42 +704,51 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        // Verify Alt-Tab / ApplicationFocusOut also pauses cleanly and zeroes mouse stick
+        // Verify Alt-Tab / ApplicationFocusOut pauses cleanly and zeroes mouse stick
         main.Drone.InputBridge.KbmMapper.Update(
             false, false, false, false, false, false,
             mouseDeltaX: 100f, mouseDeltaY: 100f, dt: 1f / 60f);
         main._Notification((int)Node.NotificationApplicationFocusOut);
-        if (main.CurrentState != GameScreenState.Paused || !main.Drone.InputBridge.IsFlightInputPaused)
+        if (main.CurrentState != GameScreenState.Paused || !main.Drone.InputBridge.IsFlightInputPaused || !GetTree().Paused)
         {
             Fail("Check 9 FAILED (Review Focus #5): ApplicationFocusOut did not pause flight.");
             return;
         }
 
+        // Verify PauseMenu keyboard shortcut (G) toggles gates while paused
+        bool gatesBefore = main.RaceManager.GatesVisible;
+        main._Input(new InputEventKey { PhysicalKeycode = Key.G, Pressed = true });
+        if (main.RaceManager.GatesVisible == gatesBefore)
+        {
+            Fail("Check 9 FAILED: Key.G in PauseMenu did not toggle freestyle race gates.");
+            return;
+        }
+
         main.ResumeFlight();
 
-        // 4. Open sub-panels (Tuning, Calibration, Settings) cleanly
+        // Direct OpenTuning / OpenCalibration / OpenSettings from active flight MUST pause the SceneTree!
         main.OpenTuning();
-        if (main.CurrentState != GameScreenState.Tuning || !main.TuningPanel.Visible)
+        if (main.CurrentState != GameScreenState.Tuning || !main.TuningPanel.Visible || !GetTree().Paused)
         {
-            Fail("Check 9 FAILED: OpenTuning failed.");
+            Fail($"Check 9 FAILED: Direct OpenTuning from active flight failed (state={main.CurrentState}, treePaused={GetTree().Paused}).");
             return;
         }
 
         main.OpenCalibration();
-        if (main.CurrentState != GameScreenState.Calibration || !main.CalibrationWizard.Visible)
+        if (main.CurrentState != GameScreenState.Calibration || !main.CalibrationWizard.Visible || !GetTree().Paused)
         {
             Fail("Check 9 FAILED: OpenCalibration failed.");
             return;
         }
 
         main.OpenSettings();
-        if (main.CurrentState != GameScreenState.Settings || !main.SettingsPanel.Visible)
+        if (main.CurrentState != GameScreenState.Settings || !main.SettingsPanel.Visible || !GetTree().Paused)
         {
             Fail("Check 9 FAILED: OpenSettings failed.");
             return;
         }
 
-        // 5. Switch all 3 stock drone presets via MainController
+        // Switch all 3 stock drone presets via MainController
         foreach (QuadParameters stock in DronePresetCatalog.GetAllStock())
         {
             if (!main.SelectPresetById(stock.Id)
@@ -625,7 +762,7 @@ public partial class HeadlessSimTest : Node3D
 
         main.SelectPresetById(DronePresetCatalog.Freestyle5In6SId);
 
-        // 6. OSD verbosity cycling (Full -> Minimal -> Off -> Full) & Camera view cycling
+        // OSD verbosity cycling (Full -> Minimal -> Off -> Full) & Camera view cycling
         OsdVerbosity v1 = main.CycleOsdVerbosity();
         OsdVerbosity v2 = main.CycleOsdVerbosity();
         OsdVerbosity v3 = main.CycleOsdVerbosity();
@@ -644,7 +781,7 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        // 7. Graphics Quality Preset switching (Low -> Medium -> High)
+        // Graphics Quality Preset switching (Low -> High -> Medium)
         main.ApplyGraphicsPreset(GraphicsQualityPreset.Low);
         if (main.SunLight?.ShadowEnabled != false || main.WorldEnv?.Environment?.GlowEnabled != false)
         {
@@ -666,14 +803,27 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        // 8. FlyingTimeTrial -> RaceSummary -> MainMenu
+        // FlyingTimeTrial ranked -> mid-Time-Trial custom physics edit flips Session.IsRanked == false (UNRANKED)!
         main.StartTimeTrial(RaceFormat.ThreeLapRace);
-        if (main.CurrentState != GameScreenState.FlyingTimeTrial || main.RaceManager.Session.State != RaceState.Countdown)
+        if (main.CurrentState != GameScreenState.FlyingTimeTrial
+            || main.RaceManager.Session.State != RaceState.Countdown
+            || !main.RaceManager.Session.IsRanked)
         {
-            Fail($"Check 9 FAILED: StartTimeTrial state invalid (state={main.CurrentState}, raceState={main.RaceManager.Session.State}).");
+            Fail($"Check 9 FAILED: StartTimeTrial ranked state invalid (state={main.CurrentState}, raceState={main.RaceManager.Session.State}, ranked={main.RaceManager.Session.IsRanked}).");
             return;
         }
 
+        main.OpenTuning();
+        QuadParameters customPhysics = DronePresetCatalog.Freestyle5In6S with { WeightScale = 1.25f };
+        main.ApplyPreset(customPhysics);
+        if (main.RaceManager.Session.IsRanked)
+        {
+            Fail("Check 9 FAILED: Mid-Time-Trial custom physics change did not flip RaceManager.Session.IsRanked to false.");
+            return;
+        }
+
+        // Restore stock preset and verify RaceSummary -> MainMenu
+        main.SelectPresetById(DronePresetCatalog.Freestyle5In6SId);
         main.ShowRaceSummary(totalTimeSec: 54.12f, bestLapSec: 17.85f, isNewPb: true, isRanked: true);
         if (main.CurrentState != GameScreenState.RaceSummary || !main.RaceSummary.Visible || !GetTree().Paused)
         {
@@ -682,15 +832,17 @@ public partial class HeadlessSimTest : Node3D
         }
 
         main.ReturnToMainMenu();
-        if (main.CurrentState != GameScreenState.MainMenu || GetTree().Paused || !main.MainMenu.Visible)
+        if (main.CurrentState != GameScreenState.MainMenu || !GetTree().Paused || !main.MainMenu.Visible)
         {
             Fail($"Check 9 FAILED: ReturnToMainMenu failed (state={main.CurrentState}, treePaused={GetTree().Paused}).");
             return;
         }
 
-        GD.Print("[PASS] Check 9: Main.tscn boot, MainMenu->Freestyle->Paused->Freestyle->TimeTrial->RaceSummary->MainMenu, Review Focus #5 KBM zeroing & focus-out, 3 presets, OSD/Cam cycling, and Low/Medium/High graphics verified.");
+        GD.Print("[PASS] Check 9: Main.tscn boot, Pausable DroneRig/BandoFactory mid-air freeze verified across 10 ticks, Review Focus #5 KBM zeroing & focus-out, PauseMenu shortcuts, direct-flight sub-panel pause, mid-Time-Trial UNRANKED sync, 3 presets, OSD/Cam cycling, and Low/Medium/High graphics verified.");
 
         main.QueueFree();
+        _main = null;
+        GetTree().Paused = false;
         _phase = TestPhase.Done;
         GD.Print("ALL HEADLESS SIM TESTS PASSED");
         GetTree().Quit(0);
