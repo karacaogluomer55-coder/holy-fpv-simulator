@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HOLY FPV v2.0: 480 Hz FPV Freestyle and Racing Simulator</title>
+  <meta name="description" content="Open-source 480 Hz FPV freestyle and racing simulator built on Godot 4.8 Forward+ Vulkan with 3D analog VTX wall occlusion and a stadium track builder.">
+  <meta property="og:title" content="HOLY FPV v2.0: 480 Hz FPV Simulator">
+  <meta property="og:description" content="Open-source Godot 4.8 Forward+ Vulkan FPV simulator with analog VTX occlusion, 3 stock quads, and a live stadium track builder.">
+  <meta property="og:image" content="screenshots/v2_04_bando_night_neon.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070b'/%3E%3Crect x='4' y='6' width='7' height='20' fill='%230066b1'/%3E%3Crect x='12.5' y='6' width='7' height='20' fill='%231c69d4'/%3E%3Crect x='21' y='6' width='7' height='20' fill='%23e22718'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=JetBrains+Mono:wght@600&family=Plus+Jakarta+Sans:wght@300;600&display=swap">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand-mark" href="#top" aria-label="HOLY FPV home">
+        <span class="brand-bars" aria-hidden="true">
+          <span class="brand-bar m-stripe-seg--light"></span>
+          <span class="brand-bar m-stripe-seg--dark"></span>
+          <span class="brand-bar m-stripe-seg--red"></span>
+        </span>
+        <span class="brand-name">HOLY FPV</span>
+      </a>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a class="nav-link" href="#captures" data-i18n="nav_captures">Captures</a></li>
+          <li><a class="nav-link" href="#flight" data-i18n="nav_flight">Flight</a></li>
+          <li><a class="nav-link" href="#benchmarks" data-i18n="nav_benchmarks">Benchmarks</a></li>
+          <li><a class="nav-link" href="#download" data-i18n="nav_download">Download</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-controls">
+        <button class="lang-toggle" type="button" id="lang-toggle" aria-label="Switch language to Turkish" aria-pressed="false">TR</button>
+        <a class="nav-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="nav_github">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero" aria-labelledby="hero-title">
+      <div class="hero-media" aria-hidden="true">
+        <img
+          class="hero-img"
+          src="screenshots/v2_04_bando_night_neon.png"
+          alt="Night Neon Bando course with wet asphalt reflections and illuminated racing gate"
+          width="1280"
+          height="720"
+          fetchpriority="high"
+        >
+        <div class="hero-scrim"></div>
+      </div>
+
+      <div class="container hero-content">
+        <div class="hero-copy">
+          <h1 id="hero-title" class="hero-title" data-i18n="hero_title">Fly 480 Hz analog freestyle.</h1>
+          <p class="hero-lede" data-i18n="hero_lede">Godot 4.8 Forward+ FPV simulator with analog static and a track builder.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v2.0.0</a>
+            <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="cta_source">Source on GitHub</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="m-stripe" aria-hidden="true">
+      <span class="m-stripe-seg m-stripe-seg--light"></span>
+      <span class="m-stripe-seg m-stripe-seg--dark"></span>
+      <span class="m-stripe-seg m-stripe-seg--red"></span>
+    </div>
+
+    <section id="captures" class="section-canvas" aria-labelledby="captures-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="captures-title" class="section-title" data-i18n="captures_title">Captured live in Forward+ Vulkan</h2>
+          <p class="section-lead" data-i18n="captures_lead">Seven unedited 720p frames from the Windows x64 release build.</p>
+        </div>
+
+        <div class="capture-grid">
+          <figure class="capture-stage" id="capture-panel" role="tabpanel" aria-labelledby="tab-0">
+            <div class="capture-frame">
+              <img
+                id="capture-img"
+                class="capture-img"
+                src="screenshots/v2_02_bando_freestyle_analog.png"
+                alt="Golden Hour Bando course showing wet asphalt reflections and Betaflight OSD"
+                width="1280"
+                height="720"
+              >
+            </div>
+            <figcaption id="capture-caption" class="capture-caption" data-i18n="cap_0_desc">Golden Hour Bando with wet PBR asphalt reflections and live Betaflight OSD.</figcaption>
+          </figure>
+
+          <div class="capture-tabs" role="tablist" aria-label="Live simulator captures">
+            <button type="button" class="capture-tab" role="tab" id="tab-0" aria-controls="capture-panel" aria-selected="true" data-index="0">
+              <span data-i18n="cap_0_label">Golden Hour Bando</span>
+              <span class="capture-index">01</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-1" aria-controls="capture-panel" aria-selected="false" data-index="1" tabindex="-1">
+              <span data-i18n="cap_1_label">VTX Wall Occlusion</span>
+              <span class="capture-index">02</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-2" aria-controls="capture-panel" aria-selected="false" data-index="2" tabindex="-1">
+              <span data-i18n="cap_2_label">Track Builder</span>
+              <span class="capture-index">03</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-3" aria-controls="capture-panel" aria-selected="false" data-index="3" tabindex="-1">
+              <span data-i18n="cap_3_label">Night Neon Bando</span>
+              <span class="capture-index">04</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-4" aria-controls="capture-panel" aria-selected="false" data-index="4" tabindex="-1">
+              <span data-i18n="cap_4_label">Empty Stadium</span>
+              <span class="capture-index">05</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-5" aria-controls="capture-panel" aria-selected="false" data-index="5" tabindex="-1">
+              <span data-i18n="cap_5_label">3D Main Menu</span>
+              <span class="capture-index">06</span>
+            </button>
+            <button type="button" class="capture-tab" role="tab" id="tab-6" aria-controls="capture-panel" aria-selected="false" data-index="6" tabindex="-1">
+              <span data-i18n="cap_6_label">Graphics &amp; VTX</span>
+              <span class="capture-index">07</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="flight" class="section-soft" aria-labelledby="flight-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="flight-title" class="section-title" data-i18n="flight_title">480 Hz physics and stock quads</h2>
+          <p class="section-lead" data-i18n="flight_lead">240 Hz RigidBody3D with 2x C# substeps, Actual and Betaflight rates, Airmode, Turtle Mode, and manual arming.</p>
+        </div>
+
+        <div class="quad-grid">
+          <article class="quad-card">
+            <h3 class="quad-name">5&Prime; Freestyle 6S</h3>
+            <dl class="spec-list">
+              <div class="spec-item">
+                <dt data-i18n="spec_mass">Weight</dt>
+                <dd>650 g</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_twr">Thrust ratio</dt>
+                <dd>7.2:1</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_tilt">Camera tilt</dt>
+                <dd>25&deg;</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_fov">Lens FOV</dt>
+                <dd>115&deg;</dd>
+              </div>
+            </dl>
+          </article>
+
+          <article class="quad-card">
+            <h3 class="quad-name">5&Prime; Race 6S</h3>
+            <dl class="spec-list">
+              <div class="spec-item">
+                <dt data-i18n="spec_mass">Weight</dt>
+                <dd>500 g</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_twr">Thrust ratio</dt>
+                <dd>10.2:1</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_tilt">Camera tilt</dt>
+                <dd>40&deg;</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_fov">Lens FOV</dt>
+                <dd>120&deg;</dd>
+              </div>
+            </dl>
+          </article>
+
+          <article class="quad-card">
+            <h3 class="quad-name">3.5&Prime; Cinewhoop 4S</h3>
+            <dl class="spec-list">
+              <div class="spec-item">
+                <dt data-i18n="spec_mass">Weight</dt>
+                <dd>320 g</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_twr">Thrust ratio</dt>
+                <dd>5.1:1</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_tilt">Camera tilt</dt>
+                <dd>15&deg;</dd>
+              </div>
+              <div class="spec-item">
+                <dt data-i18n="spec_fov">Lens FOV</dt>
+                <dd>110&deg;</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+
+        <div class="engineering-strip">
+          <div>
+            <h3 class="eng-title" data-i18n="ctrl_title">USB HID radios and gamepads</h3>
+            <p class="eng-copy" data-i18n="ctrl_copy">RadioMaster, EdgeTX, OpenTX, and TBS across Modes 1 to 4 with CH5 to CH8 switches, plus DualShock 4, DualSense 5, and keyboard/mouse.</p>
+          </div>
+          <div>
+            <h3 class="eng-title" data-i18n="asset_title">Blender 5.3 assets</h3>
+            <p class="eng-copy" data-i18n="asset_copy">23 custom glb models and 21 tileable 1024px PBR textures compressed to VRAM BC7 and S3TC.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="systems" class="section-canvas--wide" aria-labelledby="systems-title">
+      <div class="container">
+        <div class="feature-split">
+          <figure class="feature-figure">
+            <img
+              src="screenshots/v2_03_bando_wall_occlusion_static.png"
+              alt="Analog FPV feed dropping to 34 percent RSSI with RF static and horizontal sync tear behind concrete wall"
+              width="1280"
+              height="720"
+              loading="lazy"
+            >
+            <figcaption data-i18n="vtx_caption">3D wall occlusion dropping live video link to 34% RSSI behind Bando concrete.</figcaption>
+          </figure>
+
+          <div class="feature-body">
+            <h2 id="systems-title" class="section-title" data-i18n="systems_title">Analog VTX static and stadium builder</h2>
+            <p class="feature-text" data-i18n="systems_p1">3D line-of-sight raycasts behind concrete walls drive RF static, chroma bleed, and horizontal sync-tear on the live OSD.</p>
+            <p class="feature-text" data-i18n="systems_p2">Build courses in the 180m x 120m Empty Stadium with 12 modular objects, 9 PBR materials, and 5 arena grounds.</p>
+
+            <div class="telemetry-row">
+              <div>
+                <span class="telemetry-val">12</span>
+                <span class="telemetry-label" data-i18n="stat_objects">Track objects</span>
+              </div>
+              <div>
+                <span class="telemetry-val">9</span>
+                <span class="telemetry-label" data-i18n="stat_materials">PBR materials</span>
+              </div>
+              <div>
+                <span class="telemetry-val">5</span>
+                <span class="telemetry-label" data-i18n="stat_grounds">Arena grounds</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="section-soft" aria-labelledby="benchmarks-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="benchmarks-title" class="section-title" data-i18n="bench_title">Measured on Radeon Vega 8 iGPU</h2>
+          <p class="section-lead" data-i18n="bench_lead">Ryzen 7 7730U at 1280x720, VSync off.</p>
+        </div>
+
+        <div class="bench-table-wrap">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="th_preset">Preset</th>
+                <th scope="col" data-i18n="th_avg">Average</th>
+                <th scope="col" data-i18n="th_details">Pipeline notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="bench-preset" data-i18n="preset_med">Medium</td>
+                <td class="bench-num">94.3 FPS</td>
+                <td class="bench-notes" data-i18n="notes_med">71.1 FPS 1% low, 10.6 ms frame time</td>
+              </tr>
+              <tr>
+                <td class="bench-preset" data-i18n="preset_high">High default</td>
+                <td class="bench-num">78.7 FPS</td>
+                <td class="bench-notes" data-i18n="notes_high">70.8 FPS 1% low, 12.7 ms, SSR, SSAO, volumetric fog</td>
+              </tr>
+              <tr>
+                <td class="bench-preset" data-i18n="preset_ultra">Ultra</td>
+                <td class="bench-num">41.7 FPS</td>
+                <td class="bench-notes" data-i18n="notes_ultra">SDFGI global illumination and 2x MSAA</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="quality-grid">
+          <div class="quality-cell">
+            <span class="telemetry-val">177</span>
+            <span class="telemetry-label" data-i18n="qa_xunit">xUnit core tests</span>
+          </div>
+          <div class="quality-cell">
+            <span class="telemetry-val">12</span>
+            <span class="telemetry-label" data-i18n="qa_godot">Headless Godot checks</span>
+          </div>
+          <div class="quality-cell">
+            <span class="telemetry-val">14</span>
+            <span class="telemetry-label" data-i18n="qa_gates">Verified Bando gates</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section-canvas" aria-labelledby="download-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="download-title" class="section-title" data-i18n="dl_title">Download HOLY FPV v2.0.0</h2>
+          <p class="section-lead" data-i18n="dl_lead">Portable Windows x64 zip built with Godot 4.8 .NET Forward+ Vulkan (MIT).</p>
+        </div>
+
+        <div class="download-grid">
+          <div class="release-panel">
+            <div>
+              <h3 class="release-title" data-i18n="rel_v2_title">v2.0.0 Windows x64</h3>
+              <p class="release-meta">
+                <span data-i18n="rel_v2_copy">Extract and fly, no installer needed. Size:</span>
+                <span class="release-size">86.6 MB</span>
+              </p>
+            </div>
+            <div class="release-actions">
+              <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v2.0.0</a>
+              <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="cta_source">Source on GitHub</a>
+            </div>
+          </div>
+
+          <div class="release-panel release-panel--secondary">
+            <div>
+              <h3 class="release-title" data-i18n="rel_v1_title">Archive and source</h3>
+              <p class="release-meta" data-i18n="rel_v1_copy">v1.0.0-mvp archive, C# physics source, and Blender 5.3 files on GitHub.</p>
+            </div>
+            <div class="release-actions">
+              <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="cta_releases">All releases</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="m-stripe" aria-hidden="true">
+      <span class="m-stripe-seg m-stripe-seg--light"></span>
+      <span class="m-stripe-seg m-stripe-seg--dark"></span>
+      <span class="m-stripe-seg m-stripe-seg--red"></span>
+    </div>
+
+    <div class="container footer-inner">
+      <div>
+        <div class="brand-mark">
+          <span class="brand-bars" aria-hidden="true">
+            <span class="brand-bar m-stripe-seg--light"></span>
+            <span class="brand-bar m-stripe-seg--dark"></span>
+            <span class="brand-bar m-stripe-seg--red"></span>
+          </span>
+          <span class="brand-name">HOLY FPV</span>
+        </div>
+
+        <ul class="credits-list">
+          <li>
+            <span class="credit-name">&Ouml;mer Karacao&gbreve;lu (@karacaogluomer55-coder)</span>
+            <span class="credit-role" data-i18n="credit_omer">Creator, Game Director, and Project Lead</span>
+          </li>
+          <li>
+            <span class="credit-name">Antigravity AI Multi-Agent Engineering Pipeline (Google DeepMind)</span>
+            <span class="credit-role" data-i18n="credit_agy">Physics, Input, VTX, Blender 3D, Forward+ Shaders, Track Builder, UI, and QA Review</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="footer-links-col">
+        <ul class="footer-links">
+          <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="foot_releases">Releases</a></li>
+          <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="foot_repo">Repository</a></li>
+          <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="foot_license">MIT License</a></li>
+        </ul>
+        <p class="footer-stack" data-i18n="foot_stack">Built with Godot Engine 4.8 (MIT) and Blender 5.3.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

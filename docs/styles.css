@@ -1,0 +1,895 @@
+/* Hallmark · v2.0.0 · custom · genre: atmospheric · job: download · hero: full-bleed · nav: edge-bar · footer: credits-mast · surface: tinted-dark · posture: restrained · axes: dark/grotesk-condensed/chromatic-blue · idea: "BMW M motorsport precision paired with live Forward+ Vulkan FPV captures" · vibe: "carbon motorsport precision with live analog FPV" · paper: #05070b · ink: #f3f6fb · accent: #1c69d4 · display: Barlow Condensed · body: Plus Jakarta Sans · signature: "Interactive 7-capture Forward+ Vulkan monitor with real 3D RF occlusion" */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · weakest: R, kept the three-band M tricolor stripe on the hero seam and footer as the deliberate BMW M signature while removing all decorative HUD chrome */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow-x: clip;
+  scroll-behavior: smooth;
+  background-color: var(--color-canvas);
+  color: var(--color-body);
+  font-family: var(--font-body);
+  font-weight: var(--weight-light);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  caret-color: var(--color-ink);
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: var(--space-0);
+  overflow-x: clip;
+  background-color: var(--color-canvas);
+  color: var(--color-body);
+  font-family: var(--font-body);
+  font-weight: var(--weight-light);
+  min-height: 100dvh;
+}
+
+::selection {
+  background-color: var(--color-selection-bg);
+  color: var(--color-selection-ink);
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background-color: transparent;
+  border: var(--space-0);
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: var(--border-width-active) solid var(--color-focus);
+  outline-offset: var(--space-1);
+}
+
+/* Skip Link */
+.skip-link {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-4);
+  z-index: var(--z-sticky-nav);
+  padding: var(--space-3) var(--space-5);
+  background-color: var(--color-ink);
+  color: var(--color-on-light);
+  font-weight: var(--weight-semibold);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+/* Container */
+.container {
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-inline: var(--space-container-x);
+}
+
+/* Signature M Tricolor Stripe (3 solid blocks, zero gradients) */
+.m-stripe {
+  display: flex;
+  width: 100%;
+  height: var(--stripe-height);
+  overflow: hidden;
+}
+
+.m-stripe-seg {
+  flex: 1 1 0;
+  height: 100%;
+}
+
+.m-stripe-seg--light {
+  background-color: var(--color-m-blue-light);
+}
+
+.m-stripe-seg--dark {
+  background-color: var(--color-m-blue-dark);
+}
+
+.m-stripe-seg--red {
+  background-color: var(--color-m-red);
+}
+
+/* Top Navigation */
+.site-nav {
+  position: sticky;
+  inset-block-start: var(--space-0);
+  z-index: var(--z-sticky-nav);
+  height: var(--nav-height);
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  border-block-end: var(--border-width) solid var(--color-hairline-subtle);
+}
+
+.nav-inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.brand-bars {
+  display: inline-flex;
+  gap: var(--space-1);
+  height: var(--stripe-nav-height);
+  align-items: stretch;
+  transform: skewX(-14deg);
+}
+
+.brand-bar {
+  width: var(--space-1);
+  height: 100%;
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-title);
+  line-height: 1;
+  color: var(--color-ink);
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  list-style: none;
+  margin: var(--space-0);
+  padding: var(--space-0);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  color: var(--color-body);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.nav-link:hover {
+  color: var(--color-ink);
+}
+
+.nav-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--color-hairline);
+  border-radius: var(--radius-none);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.lang-toggle:hover {
+  background-color: var(--color-surface-card);
+  border-color: var(--color-ink);
+}
+
+.lang-toggle:active {
+  background-color: var(--color-surface-elevated);
+}
+
+.lang-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Buttons (Single primary recipe, crisp 0px motorsport geometry) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-none);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  border: var(--border-width) solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.btn-primary {
+  background-color: var(--color-ink);
+  color: var(--color-on-light);
+  border-color: var(--color-ink);
+}
+
+.btn-primary:hover {
+  background-color: var(--color-btn-hover-bg);
+  border-color: var(--color-btn-hover-bg);
+}
+
+.btn-primary:active {
+  opacity: 0.9;
+}
+
+.btn-secondary {
+  background-color: transparent;
+  color: var(--color-ink);
+  border-color: var(--color-btn-outline-border);
+}
+
+.btn-secondary:hover {
+  background-color: var(--color-btn-outline-hover-bg);
+  border-color: var(--color-ink);
+}
+
+.btn-secondary:active {
+  background-color: var(--color-surface-elevated);
+}
+
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Hero (Full-Bleed Motorsport Photography) */
+.hero {
+  position: relative;
+  min-height: clamp(39rem, 84dvh, 49rem);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+.hero-media {
+  position: absolute;
+  inset: var(--space-0);
+  z-index: var(--z-base);
+}
+
+.hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+}
+
+.hero-scrim {
+  position: absolute;
+  inset: var(--space-0);
+  background-image:
+    linear-gradient(90deg, var(--color-scrim-left) 0%, var(--color-scrim-mid) 48%, var(--color-scrim-right) 100%),
+    linear-gradient(180deg, transparent 52%, var(--color-scrim-bottom) 100%);
+}
+
+.hero-content {
+  position: relative;
+  z-index: var(--z-content);
+  width: 100%;
+  padding-block-start: var(--space-10);
+  padding-block-end: var(--space-9);
+}
+
+.hero-copy {
+  max-width: var(--measure-lede);
+}
+
+.hero-title {
+  margin: var(--space-0);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-hero);
+  line-height: 1.02;
+  color: var(--color-ink);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.hero-lede {
+  margin-block-start: var(--space-5);
+  margin-block-end: var(--space-0);
+  font-size: var(--text-lead);
+  font-weight: var(--weight-light);
+  color: var(--color-body-strong);
+  max-width: var(--measure-lede);
+  text-wrap: pretty;
+}
+
+.hero-actions {
+  margin-block-start: var(--space-7);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* Shared Section Rhythm */
+.section-canvas {
+  background-color: var(--color-canvas);
+  color: var(--color-body);
+  padding-block: var(--space-section);
+}
+
+.section-canvas--wide {
+  background-color: var(--color-canvas);
+  color: var(--color-body);
+  padding-block: var(--space-section-lg);
+}
+
+.section-soft {
+  background-color: var(--color-surface-soft);
+  color: var(--color-body);
+  padding-block: var(--space-section-band);
+  border-block: var(--border-width) solid var(--color-hairline-subtle);
+}
+
+.section-head {
+  max-width: var(--measure-prose);
+  margin-block-end: var(--space-8);
+}
+
+.section-title {
+  margin: var(--space-0);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-section);
+  line-height: 1.04;
+  color: var(--color-ink);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.section-lead {
+  margin-block-start: var(--space-4);
+  margin-block-end: var(--space-0);
+  font-size: var(--text-lead);
+  font-weight: var(--weight-light);
+  color: var(--color-body);
+  max-width: var(--measure-prose);
+  text-wrap: pretty;
+}
+
+/* Section 2: Interactive Live Capture Switcher */
+.capture-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.25fr) minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: stretch;
+}
+
+.capture-stage {
+  margin: var(--space-0);
+  background-color: var(--color-surface-card);
+  color: var(--color-body-strong);
+  border: var(--border-width) solid var(--color-hairline);
+}
+
+.capture-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: var(--color-surface-soft);
+  color: var(--color-ink);
+}
+
+.capture-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.capture-caption {
+  padding: var(--space-5) var(--space-6);
+  border-block-start: var(--border-width) solid var(--color-hairline-subtle);
+  color: var(--color-body-strong);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-light);
+  min-height: 4.25rem;
+  display: flex;
+  align-items: center;
+}
+
+.capture-tabs {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-block-start: var(--border-width) solid var(--color-hairline);
+}
+
+.capture-tab {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-4) var(--space-5);
+  text-align: start;
+  border-block-end: var(--border-width) solid var(--color-hairline-subtle);
+  border-inline-start: var(--border-width-active) solid transparent;
+  color: var(--color-body);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.capture-tab:hover {
+  background-color: var(--color-surface-card);
+  color: var(--color-ink);
+}
+
+.capture-tab[aria-selected='true'] {
+  background-color: var(--color-surface-card);
+  border-inline-start-color: var(--color-m-red);
+  color: var(--color-ink);
+}
+
+.capture-tab:active {
+  background-color: var(--color-surface-elevated);
+}
+
+.capture-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.capture-index {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+
+.capture-tab[aria-selected='true'] .capture-index {
+  color: var(--color-ink);
+}
+
+/* Section 3: Flight Physics & Stock Quads */
+.quad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-7);
+}
+
+.quad-card {
+  background-color: var(--color-surface-card);
+  color: var(--color-body);
+  border: var(--border-width) solid var(--color-hairline-subtle);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.quad-name {
+  margin: var(--space-0);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-subsection);
+  line-height: 1.08;
+  color: var(--color-ink);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.spec-list {
+  margin: var(--space-0);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  border-block-start: var(--border-width) solid var(--color-hairline-subtle);
+  padding-block-start: var(--space-5);
+}
+
+.spec-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.spec-item dt {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-light);
+  color: var(--color-muted);
+}
+
+.spec-item dd {
+  margin: var(--space-0);
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.engineering-strip {
+  margin-block-start: var(--space-8);
+  padding-block-start: var(--space-7);
+  border-block-start: var(--border-width) solid var(--color-hairline);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-7);
+}
+
+.eng-title {
+  margin: var(--space-0);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-title);
+  line-height: 1.15;
+  color: var(--color-ink);
+}
+
+.eng-copy {
+  margin-block-start: var(--space-3);
+  margin-block-end: var(--space-0);
+  color: var(--color-body);
+  max-width: var(--measure-prose);
+  text-wrap: pretty;
+}
+
+/* Section 4: Signal Occlusion & Track Builder Split */
+.feature-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: center;
+}
+
+.feature-figure {
+  margin: var(--space-0);
+  border: var(--border-width) solid var(--color-hairline);
+  background-color: var(--color-surface-card);
+  color: var(--color-muted);
+}
+
+.feature-figure img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.feature-figure figcaption {
+  padding: var(--space-4) var(--space-5);
+  border-block-start: var(--border-width) solid var(--color-hairline-subtle);
+  font-size: var(--text-caption);
+  color: var(--color-muted);
+}
+
+.feature-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.feature-text {
+  margin: var(--space-0);
+  max-width: var(--measure-prose);
+  color: var(--color-body);
+  text-wrap: pretty;
+}
+
+.telemetry-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-7);
+  padding-block-start: var(--space-5);
+  border-block-start: var(--border-width) solid var(--color-hairline);
+}
+
+.telemetry-val {
+  display: block;
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-stat);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.telemetry-label {
+  display: block;
+  margin-block-start: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--color-muted);
+}
+
+/* Section 5: Verified Benchmarks */
+.bench-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-block: var(--border-width) solid var(--color-hairline);
+}
+
+.bench-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.bench-table th,
+.bench-table td {
+  padding: var(--space-5) var(--space-5);
+  border-block-end: var(--border-width) solid var(--color-hairline-subtle);
+  vertical-align: middle;
+  text-align: start;
+}
+
+.bench-table tbody tr:last-child td {
+  border-block-end: var(--space-0);
+}
+
+.bench-table th {
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  color: var(--color-muted);
+  background-color: var(--color-surface-card);
+}
+
+.bench-preset {
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.bench-num {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.bench-notes {
+  color: var(--color-body);
+}
+
+.quality-grid {
+  margin-block-start: var(--space-7);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-7);
+}
+
+.quality-cell {
+  background-color: var(--color-surface-card);
+  color: var(--color-body);
+  border: var(--border-width) solid var(--color-hairline-subtle);
+  padding: var(--space-6);
+}
+
+/* Section 6: Download & Releases */
+.download-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: stretch;
+}
+
+.release-panel {
+  background-color: var(--color-surface-card);
+  color: var(--color-body);
+  border: var(--border-width) solid var(--color-hairline);
+  padding: var(--space-7);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.release-panel--secondary {
+  background-color: var(--color-surface-soft);
+  color: var(--color-body);
+  border-color: var(--color-hairline-subtle);
+}
+
+.release-title {
+  margin: var(--space-0);
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  font-size: var(--text-subsection);
+  line-height: 1.08;
+  color: var(--color-ink);
+}
+
+.release-meta {
+  margin-block-start: var(--space-3);
+  margin-block-end: var(--space-0);
+  color: var(--color-body);
+  max-width: var(--measure-prose);
+}
+
+.release-size {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+.release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* Footer (Credits Mast) */
+.site-footer {
+  background-color: var(--color-canvas);
+  color: var(--color-body);
+  padding-block-start: var(--space-0);
+  padding-block-end: var(--space-9);
+}
+
+.footer-inner {
+  padding-block-start: var(--space-8);
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: start;
+}
+
+.credits-list {
+  list-style: none;
+  margin: var(--space-5) var(--space-0) var(--space-0);
+  padding: var(--space-0);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.credit-name {
+  display: block;
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+
+.credit-role {
+  display: block;
+  font-size: var(--text-caption);
+  color: var(--color-muted);
+  max-width: var(--measure-prose);
+}
+
+.footer-links-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  justify-self: end;
+}
+
+.footer-links {
+  list-style: none;
+  margin: var(--space-0);
+  padding: var(--space-0);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.footer-link {
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  color: var(--color-body);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.footer-link:hover {
+  color: var(--color-ink);
+}
+
+.footer-stack {
+  margin: var(--space-0);
+  font-size: var(--text-caption);
+  color: var(--color-muted);
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .capture-grid,
+  .feature-split,
+  .download-grid,
+  .footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quad-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .footer-links-col {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 767px) {
+  .nav-links {
+    display: none;
+  }
+
+  .hero {
+    min-height: 35rem;
+  }
+
+  .section-canvas,
+  .section-canvas--wide,
+  .section-soft {
+    padding-block: var(--space-9);
+  }
+
+  .quad-grid,
+  .engineering-strip,
+  .telemetry-row,
+  .quality-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bench-table th,
+  .bench-table td {
+    padding: var(--space-4) var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
