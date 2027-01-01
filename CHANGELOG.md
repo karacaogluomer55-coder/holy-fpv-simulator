@@ -2,6 +2,29 @@
 
 All notable changes to **HOLY FPV** are documented in this file.
 
+## [3.1.0] — 2027-01-02
+
+### Added
+- **Complete UI Restoration (Calm, Readable, Hierarchical Navigation):**
+  - **Minimal 5-Button Main Menu (`MainMenu.cs`):** Bold `HOLY FPV` wordmark, tricolor stripe, compact 1-line active quad pill, 5 spacious 52px primary actions (`FLY`, `STADIUM TRACK BUILDER`, `GARAGE & TUNING`, `SETTINGS`, `QUIT`), and map-aware PB status bar.
+  - **Dedicated Flight Setup Screen (`PlaySetupPanel.cs`):** Clean Arena (`Bando Mega-Factory` / `Stadium Arena`), Flight Mode (`Free Flight` / `3-Lap Race` / `Rolling Hotlap`), Time of Day (`Golden Hour` / `Overcast Wet` / `Night Neon`), and active quad switcher with big `LAUNCH` CTA.
+  - **Left-Rail 5-Tab Settings (`SettingsPanel.cs`):** Calm `960×540` modal split into `DISPLAY & QUALITY`, `GOGGLE & VIDEO` (including independent `Analog 4:3 Goggle Mask` & `Optical Sun Lens Glare` toggles), `WORLD & WIND`, `AUDIO`, and `CONTROLS`.
+  - **5-Step Calibration Wizard (`CalibrationWizard.cs`):** One focused step per page (`1. Controller` → `2. Center & Sweep` → `3. Assign Sticks` → `4. AUX Switches` → `5. Verify & Save`) alongside a persistent live raw-axis & dual-stick verification panel.
+  - **Single Collapsible Track Builder Drawer (`TrackBuilderHud.cs`):** Replaced dual side docks with one 280px 3-tab right drawer (`BUILD` / `PAINT` / `GROUND`, toggleable with `H`), freeing ~80–100% of the 3D Stadium viewport.
+- **Authentic 4:3 Analog FPV Goggle HUD & Betaflight MAX7456 OSD:**
+  - Rounded 4:3 CRT optical bezel & matte goggle housing in `fpv_lens.gdshader` when in `Analog 5.8G` mode (toggleable in `GOGGLE & VIDEO`; full 16:9 widescreen in `Digital HD` and `Clean`).
+  - Dynamic 4:3 safe-area OSD margins (`186px` at 720p) with classic bold outlined Betaflight MAX7456 layout: craft callsign (`HOLY-5"` / `HOLY-R5` / `HOLY-35`), armed flight timer, 1 Hz blinking red `● REC` DVR badge, `R:1:600  RSSI %  LQ 2:xx`, live cumulative `mAh` drawn, and clean 16:9 Digital HD mode.
+- **Outdoor & Interior World Visual Polish:**
+  - 3 new Blender 5.3 storytelling props (`prop_abandoned_truck.glb` flatbed cargo truck near the loading dock, 2 `prop_perimeter_shed.glb` industrial outbuildings, and 12 shadowless LOD-culled `prop_weed_cluster.glb` grass/weed tufts along fences and foundations).
+  - Soft additive volumetric-feel **Skylight Sunbeam God-Rays** (`skylight_godray.gdshader`) slanting down through both collapsed Mega-Factory roof skylights (automatically adapted per Time of Day by `AtmosphereController`).
+  - Sagging overhead industrial power cables strung between yard floodlight poles (`OverheadPowerCables.cs`) plus 8 additional perimeter treeline trees framing the yard-to-valley horizon.
+
+### Quality & Verification
+- Expanded pure-C# test suite to **207 xUnit core tests** (`+25` new Analog OSD / `mAh` / `LQ` / callsign formatter tests), verified **77** GLB colliders / **137** PBR surfaces / **14/14** unobstructed Bando gates (`MapClearanceVerify`), and **13/13** headless simulation checks (`verify.ps1`).
+- Measured live on AMD Radeon Vega 8 iGPU (`1280×720`, VSync OFF): `Medium` **72.0 FPS**, `High Native` **60.4 FPS** (`318` draws), `High FSR 80%` **60.6 FPS**, `Ultra SDFGI` **32.0 FPS**.
+
+---
+
 ## [3.0.0] — 2027-01-02
 
 ### Added

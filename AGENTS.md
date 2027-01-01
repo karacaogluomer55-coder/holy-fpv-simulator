@@ -1,16 +1,16 @@
 # AGENTS.md — HOLY FPV Simulator
 
-> Read `docs/HANDOFF_OPENCODE.md` for full project history (`v1.0.0-mvp` → `v3.0.0`), verified benchmarks, and the exact queued user requests for the next milestone (UI Restoration, Analog FPV Goggle HUD & World Polish).
+> Read `docs/HANDOFF_OPENCODE.md` for full project history (`v1.0.0-mvp` → `v3.1.0`), verified benchmarks, and future backlog ideas.
 
 ## Project Identity
 - **Name:** HOLY FPV — 480 Hz FPV Freestyle & Racing Simulator
-- **Repository:** `https://github.com/karacaogluomer55-coder/holy-fpv-simulator` (Public, MIT License, `main` @ `v3.0.0`)
+- **Repository:** `https://github.com/karacaogluomer55-coder/holy-fpv-simulator` (Public, MIT License, `main` @ `v3.1.0`)
 - **Showcase Site (GitHub Pages):** `https://karacaogluomer55-coder.github.io/holy-fpv-simulator/` (`main` → `/docs`)
 - **Engine & Runtime:** Godot `4.8.stable.mono` (`Forward+` Vulkan, `.NET 10` / C#), Blender `5.3`
 - **Target Reference Hardware:** Windows 11 · AMD Ryzen 7 7730U (8C/16T) · AMD Radeon Vega 8 iGPU (no dGPU) · 16 GB RAM
 
 ## Non-Negotiable Architecture Rules
-1. **Zero Godot dependency in `src/HolyFpv.Core/`:** All simulation math, physics, input, VTX signal, race/ghost, Track Builder core, and OSD formatting live in pure `.NET 10` (`System.Numerics`, `System.Text.Json`) and are unit-tested via `dotnet test` (`182` xUnit tests). Never reference `GodotSharp` in `src/HolyFpv.Core`.
+1. **Zero Godot dependency in `src/HolyFpv.Core/`:** All simulation math, physics, input, VTX signal, race/ghost, Track Builder core, and OSD formatting live in pure `.NET 10` (`System.Numerics`, `System.Text.Json`) and are unit-tested via `dotnet test` (`207` xUnit tests). Never reference `GodotSharp` in `src/HolyFpv.Core`.
 2. **Coordinate Convention:** Right-handed Y-up (`-Z` forward, `+Y` up, `+X` right). `StickCommand`: `Throttle [0..1]`, `Roll > 0` bank right (`-Z`), `Pitch > 0` nose up (`+X`), `Yaw > 0` yaw right (`-Y`).
 3. **Physics Loop:** Godot `RigidBody3D` runs at `240 Hz` (`physics_ticks_per_second = 240`, `default_gravity = 9.81`) with `2×` internal C# substeps (`480 Hz` effective loop).
 4. **CanvasLayer & Pause Isolation:**

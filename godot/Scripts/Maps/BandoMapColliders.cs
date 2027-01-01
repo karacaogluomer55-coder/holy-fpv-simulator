@@ -231,6 +231,12 @@ public partial class BandoMapColliders : Node3D
                 metallic: 0.50f, roughness: 0.74f, normalScale: 1.18f,
                 uvScale: new Vector3(0.36f, 0.36f, 0.36f), worldTriplanar: true),
 
+            "WeatheredSteelDark" => BuildTriplanarPbr(
+                source, _rustAlbedo, _rustNormal, _rustRoughness,
+                albedoTint: new Color(0.34f, 0.36f, 0.40f),
+                metallic: 0.66f, roughness: 0.56f, normalScale: 0.95f,
+                uvScale: new Vector3(0.42f, 0.42f, 0.42f), worldTriplanar: false),
+
             "PipeIndustrial" => BuildTriplanarPbr(
                 source, _rustAlbedo, _rustNormal, _rustRoughness,
                 albedoTint: new Color(0.64f, 0.70f, 0.74f),

@@ -1,60 +1,60 @@
 <div align="center">
 
-<img src="docs/screenshots/v3_01_megafactory_interior.png" alt="HOLY FPV v3.0 — 84x52x22m Mega-Factory Interior with Gantry Crane, Twin Boilers & Skylight Sunbeams" width="100%" />
+<img src="docs/screenshots/v31_04_analog_goggle_megafactory.png" alt="HOLY FPV v3.1 — 4:3 Analog FPV Goggle HUD inside the 84m Mega-Factory with Skylight God-Rays" width="100%" />
 
 # HOLY FPV
 
 ### 480 Hz FPV Freestyle & Racing Simulator
 
-**Realistic Betaflight flight dynamics with Cheeseman-Bennett ground effect & sheltered wind, an expanded 84×52×22m Mega-Factory interior, physical Rayleigh/Mie cloud sky & raycast-occluded sun lens glare, Forward+ wet reflections, 3D-occluded 5.8 GHz Analog VTX static, AMD FSR 1.0 render scaling, and an in-game Stadium Track & Texture Builder — built with Godot 4.8 (.NET / C#) & Blender 5.3.**
+**Realistic Betaflight flight dynamics with Cheeseman-Bennett ground effect & sheltered wind, an expanded 84×52×22m Mega-Factory with sunlit skylight god-rays, an authentic 4:3 Analog FPV Goggle HUD (MAX7456 OSD, `● REC`, `mAh`, `LQ` & 3D wall-occlusion RF static), calm restored multi-tab navigation, Forward+ wet reflections, AMD FSR 1.0, and an in-game Stadium Track & Texture Builder — built with Godot 4.8 (.NET / C#) & Blender 5.3.**
 
-[![Release](https://img.shields.io/badge/Release-v3.0.0-1c69d4?style=flat-square)](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/tag/v3.0.0)
+[![Release](https://img.shields.io/badge/Release-v3.1.0-1c69d4?style=flat-square)](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/tag/v3.1.0)
 [![Engine](https://img.shields.io/badge/Godot-4.8_.NET_Forward+-0066b1?style=flat-square)](https://godotengine.org/)
-[![Physics](https://img.shields.io/badge/Physics-480_Hz_C%23-e22718?style=flat-square)](#480-hz-flight-physics)
-[![Tests](https://img.shields.io/badge/Tests-182_xUnit_%2B_13_Sim-0fa336?style=flat-square)](#verification--architecture)
+[![Physics](https://img.shields.io/badge/Physics-480_Hz_C%23-e22718?style=flat-square)](#480-hz-flight-physics-ground-effect--sheltered-wind)
+[![Tests](https://img.shields.io/badge/Tests-207_xUnit_%2B_13_Sim-0fa336?style=flat-square)](#verification--architecture)
 [![License](https://img.shields.io/badge/License-MIT-3c3c3c?style=flat-square)](LICENSE)
 
-**[Download v3.0.0 (Windows x64 — 87.1 MB)](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest)** · **[Official Showcase Page](https://karacaogluomer55-coder.github.io/holy-fpv-simulator/)** · **[Changelog](CHANGELOG.md)** · **[Steam / Epic Publishing Guide](docs/PUBLISHING_STEAM_EPIC.md)**
+**[Download v3.1.0 (Windows x64 — 87.2 MB)](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest)** · **[Official Showcase Page](https://karacaogluomer55-coder.github.io/holy-fpv-simulator/)** · **[Changelog](CHANGELOG.md)** · **[Steam / Epic Publishing Guide](docs/PUBLISHING_STEAM_EPIC.md)**
 
 </div>
 
 ---
 
-> **TR Özet:** **HOLY FPV**, *Uncrashed* atmosferi ile *Velocidrone* fizik hassasiyetini birleştiren; gerçek FPV drone kumandaları (RadioMaster, TBS, EdgeTX/OpenTX), DualShock 4 / DualSense 5 ve Klavye+Fare ile çalışan açık kaynaklı bir FPV Freestyle & Yarış simülatörüdür. `v3.0.0` ile **84×52×22m dev Mega-Fabrika iç mekanı** (sarı köprülü vinç, ikiz kazan tankları, içinden uçulabilir kavisli çelik boru kemerleri, iki katlı asma katlar ve çökük çatı pencereleri), **360° vadi & dağ ufuk halkası**, fiziksel bulutlu gökyüzü ve duvar arkasında gerçekçi kesilen güneş parlaması, **Cheeseman-Bennett yer etkisi**, kapalı alan korumalı rüzgar fiziği, **AMD FSR 1.0** ve %35 daha düşük çizim çağrısı (290 DrawCalls) eklendi.
+> **TR Özet:** **HOLY FPV**, *Uncrashed* atmosferi ile *Velocidrone* fizik hassasiyetini birleştiren; gerçek FPV drone kumandaları (RadioMaster, TBS, EdgeTX/OpenTX), DualShock 4 / DualSense 5 ve Klavye+Fare ile çalışan açık kaynaklı bir FPV Freestyle & Yarış simülatörüdür. **`v3.1.0`** ile **gerçekçi 4:3 Analog FPV Gözlük çerçevesi ve Betaflight MAX7456 OSD (`● REC`, `R:1:600`, `RSSI`, `LQ`, `mAh`)**, **tamamen yenilenmiş sade ve sekmeli UI restorasyonu** (5 butonlu ana menü, ayrı uçuş kurulum ekranı, 5 sekmeli ayarlar, 5 adımlı kalibrasyon sihirbazı, tek çekmeceli stadyum editörü) ve **zenginleştirilmiş dış dünya detayları** (çatı güneş huzmeleri, terk edilmiş kamyon, çevre kulübeleri, sarkan elektrik kabloları ve ot kümeleri) eklendi.
 
 ---
 
-## Visual Showcase (`v3.0.0`)
+## Visual Showcase (`v3.1.0`)
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/v3_01_megafactory_interior.png" alt="HOLY FPV v3.0 — 84x52x22m Mega-Factory Interior" />
-      <p align="center"><b>84×52×22m Mega-Factory Interior</b> — Safety-yellow gantry crane, twin boilers, curved flyable steel pipe arches, two-tier mezzanines &amp; skylight sunbeams</p>
+      <img src="docs/screenshots/v31_04_analog_goggle_megafactory.png" alt="HOLY FPV v3.1 — 4:3 Analog FPV Goggle HUD inside Mega-Factory with Skylight God-Rays" />
+      <p align="center"><b>4:3 Analog FPV Goggle HUD &amp; Skylight God-Rays</b> — FatShark-style CRT bezel, MAX7456 OSD (<code>HOLY-5"</code>, <code>● REC</code>, <code>R:1:600</code>, <code>LQ</code>, <code>mAh</code>) &amp; golden skylight shafts inside the 84m Mega-Factory</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/v3_02_bando_cloud_sky_sun.png" alt="Physical Cloud Sky, Raycast-Occluded Sun Glare & 360-Degree Valley Horizon" />
-      <p align="center"><b>Physical Cloud Sky &amp; Optical Sun Glare</b> — Rayleigh/Mie sunset clouds, raycast-occluded FPV lens flare, 38m Silo, 360° valley mountains &amp; wet SSR reflections</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/v3_03_bando_wall_occlusion.png" alt="5.8GHz Analog VTX Wall Occlusion Static" />
-      <p align="center"><b>5.8 GHz Analog VTX Occlusion</b> — 3D concrete raycast dropping live link to 35% RSSI with <code>! LOW RSSI !</code> alert, RF snow, NTSC chroma bleed &amp; sync-tear</p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/v3_04_bando_night_neon.png" alt="Night Neon Mega-Factory, Glowing Gates & Starry Moonlit Sky" />
-      <p align="center"><b>Night Neon Mega-Factory</b> — Starry sky &amp; silver-blue moon, floodlit factory bays, and neon race gates reflecting in wet asphalt puddles</p>
+      <img src="docs/screenshots/v31_06_outdoor_world_polish.png" alt="HOLY FPV v3.1 — Enriched Outdoor Bando Yard with Abandoned Truck, Power Cables & Weed Tufts" />
+      <p align="center"><b>Enriched Bando Yard &amp; World Polish</b> — Abandoned cargo truck, sagging overhead utility cables, perimeter sheds, industrial weed tufts, treeline &amp; wet SSR puddles</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/v3_05_stadium_track_builder.png" alt="In-Game Stadium Track & Texture Builder under Physical Cloud Sky" />
-      <p align="center"><b>Stadium Track &amp; Texture Builder</b> — 12 modular pieces, 9 PBR materials, 5 arena grounds &amp; instant 3-Lap/Hotlap racing under the new cloud sky</p>
+      <img src="docs/screenshots/v31_01_main_menu.png" alt="HOLY FPV v3.1 — Restored Minimal 5-Button Motorsport Main Menu" />
+      <p align="center"><b>Restored Minimal Main Menu</b> — Calm 5-button navigation over the live 3D launchpad with active quad pill &amp; map-aware PB bar</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/v3_06_settings_v3.png" alt="HOLY FPV v3.0 Two-Column Settings Panel" />
-      <p align="center"><b>v3.0 Graphics, FSR 1.0, Wind &amp; VTX Controls</b> — Compact 2-column layout with 4 Forward+ tiers, AMD FSR 1.0 scaling, 3 Times of Day, Wind presets &amp; 3 Video modes</p>
+      <img src="docs/screenshots/v31_02_flight_setup.png" alt="HOLY FPV v3.1 — Dedicated Flight Setup Launch Panel" />
+      <p align="center"><b>Dedicated Flight Setup</b> — Spacious Arena, Flight Mode, Time of Day &amp; Quad selection before arming</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/v31_03_settings_tabbed.png" alt="HOLY FPV v3.1 — Calm 5-Tab Left-Rail Settings Panel" />
+      <p align="center"><b>5-Tab Left-Rail Settings</b> — Focused tabs (<code>DISPLAY</code>, <code>GOGGLE &amp; VIDEO</code>, <code>WORLD &amp; WIND</code>, <code>AUDIO</code>, <code>CONTROLS</code>) with zero clutter</p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/v31_07_track_builder.png" alt="HOLY FPV v3.1 — Single Collapsible Drawer Stadium Track Builder" />
+      <p align="center"><b>Single-Drawer Stadium Track Builder</b> — Collapsible <code>BUILD / PAINT / GROUND</code> drawer leaving 80%+ open 3D stadium viewport</p>
     </td>
   </tr>
 </table>
@@ -97,23 +97,23 @@
 
 ## Verified Hardware Performance (Integrated GPU)
 
-Benchmarked during unbroken 3.0s active 3D flight in the expanded **v3.0.0 Bando Mega-Factory** (`1280×720`, VSync OFF, 2048px soft shadows) on **AMD Ryzen 7 7730U + Radeon Vega 8 iGPU (16 GB RAM, no dedicated GPU)**:
+Benchmarked during unbroken 3.0s active 3D flight in the **v3.1.0 Bando Mega-Factory** (`1280×720`, VSync OFF, 2048px soft shadows, skylight god-rays & enriched yard props) on **AMD Ryzen 7 7730U + Radeon Vega 8 iGPU (16 GB RAM, no dedicated GPU)**:
 
 | Forward+ Preset | Avg FPS | 1% Low FPS | GPU Time | Draw Calls | Key Visual Features |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Medium (Native 100%)** | **77.3 FPS** | 71.9 FPS | 5.60 ms | **291** | 2-Split Shadows, SSAO, ReflectionProbes, Physical Cloud Sky |
-| **High *(Default, Native 100%)*** | **64.8 FPS** | 53.1 FPS | 7.82 ms | **290** | **SSR Wet Puddles**, Volumetric Fog, SSAO, Physical Sky & Sun Glare |
-| **High (AMD FSR 1.0 80%)** | **68.2 FPS** | 58.6 FPS | 6.79 ms | **290** | Full High pipeline + **AMD FSR 1.0** sharpened 80% 3D scaling |
-| **Ultra (SDFGI)** | **33.3 FPS** | 20.4 FPS | 22.23 ms | **415** | Everything in High + **Real-Time SDFGI** & 2× MSAA |
+| **Medium (Native 100%)** | **72.0 FPS** | 64.9 FPS | 6.05 ms | **318** | 2-Split Shadows, SSAO, ReflectionProbes, Physical Cloud Sky |
+| **High *(Default, Native 100%)*** | **60.4 FPS** | 45.8 FPS | 8.37 ms | **318** | **SSR Wet Puddles**, Volumetric Fog, Skylight God-Rays, Sun Glare, 4:3 Analog HUD |
+| **High (AMD FSR 1.0 80%)** | **60.6 FPS** | 45.7 FPS | 8.24 ms | **317** | Full High pipeline + **AMD FSR 1.0** sharpened 80% 3D scaling |
+| **Ultra (SDFGI)** | **32.0 FPS** | 18.9 FPS | 23.09 ms | **456** | Everything in High + **Real-Time SDFGI** & 2× MSAA |
 
-> *Draw calls dropped **35%** from `445` (v2.0.0) to **`290`** (v3.0.0) despite expanding the Bando Factory interior by >2× and adding the 360° valley horizon ring, physical cloud sky, and occlusion culling.*
+> *Sustains 60+ FPS on integrated graphics even after expanding the Mega-Factory >2× and adding the 360° valley horizon, skylight sunbeams, abandoned truck, perimeter sheds, weed clusters, overhead cables, and 4:3 analog goggle post-processing.*
 
 ---
 
 ## Quick Start & Controls
 
 ### Play the Pre-Built Windows Release
-1. Download **`HOLY_FPV_v3.0.0_Windows_x64.zip`** (`87.1 MB`) from the [Latest GitHub Release](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest).
+1. Download **`HOLY_FPV_v3.1.0_Windows_x64.zip`** (`87.2 MB`) from the [Latest GitHub Release](https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest).
 2. Extract and run **`HOLY_FPV.exe`** (requires Windows 10/11 64-bit with a Vulkan 1.2+ capable GPU).
 
 ### Keyboard + Mouse Flight Controls
@@ -139,12 +139,12 @@ Benchmarked during unbroken 3.0s active 3D flight in the expanded **v3.0.0 Bando
 ```text
 ├── src/
 │   ├── HolyFpv.Core/            # Pure .NET 10 library (zero Godot dependency: physics, ground effect, wind, input, VTX, race, builder, OSD)
-│   └── HolyFpv.Core.Tests/      # 182 xUnit unit tests verifying every physics, aero, input, VTX, race & builder invariant
-├── godot/                       # Godot 4.8 .NET Forward+ project (scenes, physical sky/lens/wet shaders, PBR textures, 24 GLBs, UI)
+│   └── HolyFpv.Core.Tests/      # 207 xUnit unit tests verifying every physics, aero, input, VTX, race, builder & analog OSD invariant
+├── godot/                       # Godot 4.8 .NET Forward+ project (scenes, physical sky/lens/godray/wet shaders, PBR textures, 27 GLBs, UI)
 ├── tools/
-│   ├── blender/build_assets.py  # Reproducible Blender 5.3 generator for all 24 .glb 3D assets (material-merged Mega-Factory & Horizon Ring)
+│   ├── blender/build_assets.py  # Reproducible Blender 5.3 generator for all 27 .glb 3D assets (Mega-Factory, Horizon Ring & yard props)
 │   ├── textures/                # Deterministic 1024×1024 seamless PBR texture generator (21 PNGs)
-│   └── scripts/verify.ps1       # Full automated verification gate (Debug/Release, 182 xUnit, MapClearance, 13 Sim checks)
+│   └── scripts/verify.ps1       # Full automated verification gate (Debug/Release, 207 xUnit, MapClearance, 13 Sim checks)
 └── docs/                        # GitHub Pages showcase site, specs, plans & Steam/Epic publishing guide
 ```
 

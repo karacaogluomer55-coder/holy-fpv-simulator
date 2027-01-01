@@ -1,7 +1,7 @@
 # HOLY FPV — Complete Handoff & Next-Iteration Specification (For OpenCode / Continuing Agents)
 
 **Last Updated:** 2027-01-02  
-**Current Released Version:** `v3.0.0` (Latest on GitHub)  
+**Current Released Version:** `v3.1.0` (Latest on GitHub)  
 **Git Branch / HEAD:** `main` (clean, all feature branches merged & pushed)  
 **GitHub Repo:** `https://github.com/karacaogluomer55-coder/holy-fpv-simulator`  
 **GitHub Pages Showcase:** `https://karacaogluomer55-coder.github.io/holy-fpv-simulator/`  
@@ -21,7 +21,7 @@
 | **Blender** | `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (bundled Python w/ `numpy` at `...\5.3\python\bin\python.exe`) |
 | **GitHub CLI (`gh`)** | Authenticated as `karacaogluomer55-coder` (`repo`, `gist`, `read:org`, `workflow`) |
 | **Design System Reference** | `C:\Users\karac\Downloads\awesome-design-md-main\design-md\bmw-m\DESIGN.md` (BMW M Motorsport dark theme) |
-| **Current Windows Exports** | `export\windows\HOLY_FPV.exe` (v3.0.0), `export\HOLY_FPV_v3.0.0_Windows_x64.zip` (`87.1 MB`) |
+| **Current Windows Exports** | `export\windows\HOLY_FPV.exe` (v3.1.0), `export\HOLY_FPV_v3.1.0_Windows_x64.zip` (`87.2 MB`) |
 
 ---
 
@@ -105,61 +105,25 @@ docs/
 
 ---
 
-## 4. QUEUED NEXT MILESTONE — User's Exact Requests (`v3.1` / `v4.0`)
+## 4. COMPLETED IN `v3.1.0` (UI Restoration, 4:3 Analog FPV Goggle HUD & Outdoor World Polish)
 
-The user just requested **three concrete upgrades** right before potentially switching to OpenCode. **Start here!**
+All three user requests from the previous handoff have now been **implemented, verified visually on live Vega 8 GPU, tested (`207/207` xUnit + `MapClearanceVerify` + `13/13` HeadlessSimTest), exported (`HOLY_FPV_v3.1.0_Windows_x64.zip`, `87.2 MB`), and released as `v3.1.0`!**
 
-### Request A — Authentic Analog FPV Goggle UI / HUD ("gözlük arayüzü böyle olsun analogda")
-- **IMPORTANT FIRST QUESTION TO ASK USER:** In the user's Turkish message (`"gözlük arayüzü böyle olsun analogda"`), **no reference image was attached**. Before finalizing the exact pixel layout, ask the user to **paste/attach their reference analog goggle OSD screenshot** (or confirm whether they want classic FatShark/Skyzone 4:3 analog Betaflight MAX7456 style)!
-- **Target Implementation (`BetaflightOsd.cs`, `fpv_lens.gdshader`, `FpvCameraRig.cs`, `OsdFormatter.cs`):**
-  - When `VideoFeedMode == AnalogVtx`, render an authentic **Analog FPV Goggle HUD** instead of the generic digital overlay:
-    - Classic crisp **Betaflight MAX7456 pixel-grid OSD aesthetic** (bold outlined white retro-blocky telemetry, authentic placement: top-left callsign/craft name + armed timer, top-right VTX `R:1:600` + `RSSI 98%` + `LQ 2:100`, center clean crosshair & pitch ticks, bottom-left pack/cell voltage `24.7V` / `4.12V` + `mAh` drawn + Amps, bottom-right `ACRO` / `ANGL` + `THR %` + optional `REC ●` DVR blink indicator!).
-    - Optional toggleable **4:3 Analog Goggle Frame / Subtle Vignette Bezel** (subtle rounded CRT goggle edge mask so it genuinely feels like looking through analog goggles, while keeping `DigitalHd` & `Clean` full 16:9 widescreen!).
-    - Keep `F1` OSD cycle (`Full` / `Minimal` / `Off`) and clean readability over both bright sky and dark concrete.
-
-### Request B — Further Outdoor & World Visual Polish ("ayrıca etrafı biraz daha güzelleştir")
-- **Target Implementation (`tools/blender/build_assets.py`, `godot/Scenes/Maps/BandoFactory.tscn`, `godot/Assets/Shaders/`):**
-  - Make the outdoor Bando Yard & Stadium surroundings feel richer, more alive, and less bare around the edges:
-    - Add rich industrial storytelling props outside the factory (e.g., abandoned rusted flatbed truck/trailer or forklift parked near the loading dock, concrete parking/lane markings & weathered oil stains, overhead sagging power cables strung between light poles, perimeter concrete curb + grass/weed clusters along fence lines, rusted corrugated perimeter sheds, faded industrial warning signs / weathered stencil decals on concrete walls).
-    - Add **subtle volumetric-feel sunlit light-shaft planes (god-ray dust beams)** slanting down through the two Mega-Factory roof skylights in `GoldenHour`!
-    - Enrich `bando_horizon_ring.glb` with layered treeline silhouettes around the perimeter fence so the transition from yard concrete → valley hills looks seamless and organic.
-  - **Hard Constraints:**
-    - Merge repeated small props by material / use `MultiMeshInstance3D` & `VisibilityRangeEnd` LOD culling so draw calls stay **`<= 320`** and Radeon Vega 8 `High` stays **`>= 60 FPS`**!
-    - Run `MapClearanceVerify.tscn` after every map edit so ALL 14 Bando race gates & `r = 1.2m` corridors stay **100% unobstructed**.
-
-### Request C — Complete UI Restoration: Cleaner, More Readable, Simpler Navigation ("ardından ui daha okunur daha basit navigasyonu olsun her şeyi bir yere koymaya çalışma yani bir ui restorasyonu yapcaz")
-- **Core Problem to Solve:** Currently several UI screens try to pack too many controls into a single flat panel (`MainMenu` crams Map + Time of Day + Drone Card + 7 buttons into one left column; `SettingsPanel` crams Graphics + FSR + Time of Day + Wind + VTX + Fisheye + VSync + 4 Audio sliders + Mouse controls onto one screen; `CalibrationWizard` stacks Steps 1–4 all at once; `TrackBuilderHud` keeps both full left & right docks open continuously).
-- **Restoration Blueprint (Keep BMW M Motorsport Dark Precision Identity, Dramatically Increase Simplicity, Typography Scale & Whitespace):**
-  1. **Clean Hierarchical Main Menu (`MainMenu.cs` + new `PlaySetupPanel.cs`):**
-     - Main Menu shows ONLY **5 spacious, high-contrast primary actions** over the live 3D orbiting drone: **`FLY`**, **`TRACK BUILDER`**, **`GARAGE`**, **`SETTINGS`**, **`QUIT`** — plus a sleek minimal bottom bar showing active quad & controller.
-     - Clicking **`FLY`** opens a clean, dedicated **Flight Launch Panel** with clear visual cards for **Map** (`Bando Factory` | `Stadium Arena`), **Mode** (`Free Flight` | `3-Lap Race` | `Rolling Hotlap`), and **Time of Day** (`Golden Hour` | `Overcast Wet` | `Night Neon`) + one big **`LAUNCH`** button!
-  2. **Tabbed Settings Panel (`SettingsPanel.cs`):**
-     - Replace the crowded 2-column wall of controls with a **clean left-rail tab navigation** (`DISPLAY & QUALITY`, `GOGGLE & VIDEO`, `WORLD & WIND`, `AUDIO`, `CONTROLS`)!
-     - Each tab shows only **3–5 spacious, generously padded settings** with larger readable labels (`15–16px`), crisp helper descriptions, and zero visual clutter!
-  3. **Step-by-Step Calibration Wizard (`CalibrationWizard.cs`):**
-     - Present **one clear step per page** (`Step 1: Controller & Mode` → `Step 2: Center & Sweep Sticks` → `Step 3: Assign Channels` → `Step 4: Optional AUX Switches` → `Step 5: Live Stick Test & Save`) with `BACK` / `NEXT` buttons and a persistent live stick preview!
-  4. **Cleaner Garage / Tuning Panel (`TuningPanel.cs`):**
-     - More breathing room, clearer active tab underline, larger readable numeric readouts, and tidy preset actions.
-  5. **Cleaner Track Builder HUD (`TrackBuilderHud.cs`):**
-     - Compact top action bar + collapsible/tabbed single side drawer (`BUILD` | `PAINT` | `GROUND`) so **85%+ of the screen is open 3D Stadium viewport** instead of squeezed between two wide docks!
-  6. **Mandatory Visual & Functional Verification:**
-     - Extend `--verify-visual` to capture EVERY restored screen at `1280×720` (`MainMenu`, `FlightLaunch`, `Settings` tabs, `AnalogGoggleOSD`, `TrackBuilder`, `Garage`) and visually inspect every PNG via `read_file`!
-     - Keep all `HeadlessSimTest.tscn` (13+ checks) and `dotnet test` (182+ tests) 100% passing.
-     - Keep `ProcessMode` pause isolation & `BmwMotorsportStyle.SetFullRect(this)` intact across every restored screen!
+- **Completed A — Authentic 4:3 Analog FPV Goggle HUD (`feat/v4-analog-goggle-hud`):** Rounded 4:3 CRT optical bezel in `fpv_lens.gdshader`, toggleable `AnalogGoggleMask` in `GOGGLE & VIDEO`, dynamic 4:3 safe-area Betaflight MAX7456 OSD (`HOLY-5"` callsign, armed timer, blinking red `● REC`, `R:1:600 RSSI % LQ 2:xx`, cumulative `mAh`), plus full 16:9 widescreen in `Digital HD` & `Clean`. *(Note for OpenCode: if the user attaches a specific custom goggle OSD reference screenshot, tune `BetaflightOsd.cs` element positions/fonts directly to match their image!)*
+- **Completed B — Outdoor & Interior World Polish (`feat/v3.1-world-polish-and-release`):** Added `prop_abandoned_truck.glb`, `prop_perimeter_shed.glb` (×2), `prop_weed_cluster.glb` (×12 shadowless LOD-culled), `OverheadPowerCables.cs` sagging utility cables, 8 additional perimeter treeline trees, and soft additive `skylight_godray.gdshader` sunbeams through both Mega-Factory skylights (`MapClearanceVerify` 14/14 gates clear, `High` 60.4 FPS / `Medium` 72.0 FPS on Vega 8).
+- **Completed C — Complete UI Restoration (`feat/v4-ui-restoration`):** Calm 5-button `MainMenu.cs`, dedicated `PlaySetupPanel.cs`, 5-tab left-rail `SettingsPanel.cs`, 5-step `CalibrationWizard.cs`, single collapsible 3-tab right drawer `TrackBuilderHud.cs` (`H` toggle), and cleaner `TuningPanel.cs` / `PauseMenu.cs`.
 
 ---
 
-## 5. Known Minor Items (Optional Polish During Next Milestone)
-From v3.0.0 review ledger (none blocking, easy wins while touching those files):
-1. `FpvCameraRig.cs`: Add defensive `_camera.IsPositionBehind(sunWorldPoint)` guard before `UnprojectPosition`, remove unused `_currentSunScreenUv` field, avoid re-assigning `_sunRayQuery.Exclude` every tick.
-2. `SettingsPanel.cs`: Align `"FPV FISHEYE LENS"` toggle label accurately (or add separate `"SUN LENS GLARE"` toggle inside the new `GOGGLE & VIDEO` tab!).
-3. `AtmosphereController.cs`: Honor explicit `RenderScaleMode.Native100` even if user picks `Low` quality preset.
-4. `PropAudioEngine.cs`: Raise `MaxFramesPerFill` from `2048` to `4096` to fill the full 80ms generator buffer in one `PushBuffer` call even at low FPS.
-5. `TrackBuilderHud.cs`: Sync `TrackName` on `TextChanged` before `RACE TRACK` is clicked; show Stadium PB instead of Bando PB when Stadium is selected on `MainMenu`.
+## 5. Potential Future Ideas for OpenCode (`v3.2` / `v4.0` Backlog)
+1. **Custom Analog Goggle Reference Fine-Tuning:** If the user shares a specific FatShark/Skyzone/O3 OSD screenshot, match exact element layout & pixel font bitmap.
+2. **Additional Maps:** Multi-story Parking Garage / Rooftop Dive map or Alpine Forest Race Course.
+3. **Multiplayer / Online Leaderboards:** Wire `GodotSteam` or `EOS` into `IPlatformServices` (`docs/PUBLISHING_STEAM_EPIC.md`).
+4. **PropAudioEngine Polish:** Raise `MaxFramesPerFill` from `2048` to `4096` for full 80ms fill in a single `PushBuffer` call at very low FPS.
 
 ---
 
-## 6. Recommended First Turn for OpenCode
+## 6. Quick Start for OpenCode
 1. Read `AGENTS.md` and this `docs/HANDOFF_OPENCODE.md`.
-2. Ask the user (in Turkish) to share their **Analog FPV Goggle UI reference screenshot** (for Request A: `"gözlük arayüzü böyle olsun analogda"`) if they have one handy, and confirm starting with **Branch 1 (UI Restoration)** → **Branch 2 (Analog Goggle HUD)** → **Branch 3 (World Polish)** → **Branch 4 (QA, Export & v4.0.0 Release)**.
-3. Verify the baseline before editing by running `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1`.
+2. Run `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1` to confirm the clean `v3.1.0` baseline (`207/207` xUnit + `13/13` headless).
+3. Ask the user (in Turkish) what they'd like to refine or add next!
