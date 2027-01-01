@@ -1253,7 +1253,29 @@ public partial class HeadlessSimTest : Node3D
             }
         }
 
-        GD.Print("[PASS] Check 11: StadiumArena + TrackBuilder (4 custom gates + 2 obstacles, all 5 ground textures, NeonCyan/CarbonFiber paint, Undo/Redo, Save/Load JSON, <2-gate guard, and live custom-track RaceCourseManager launch) verified.");
+        // 10. Regression check: ReturnToMainMenu -> edit gates in TrackBuilder -> StartTimeTrial(RollingHotlap)
+        //     MUST recompile edited gate count (5 gates) & suppress builder gate duplicates (zero z-fighting)!
+        main.ReturnToMainMenu();
+        main.EnterTrackBuilder();
+        if (main.RaceManager.HasLoadedCourse || main.RaceManager.GateVisuals.Count != 0)
+        {
+            Fail($"Check 11 FAILED: EnterTrackBuilder did not clear previous RaceCourseManager course (hasLoaded={main.RaceManager.HasLoadedCourse}, visuals={main.RaceManager.GateVisuals.Count}).");
+            return false;
+        }
+
+        builder.PlaceObject(TrackObjectType.RaceGate, new Vector3(0f, 3.5f, 28f), yawDeg: 90f);
+        main.ReturnToMainMenu();
+        main.StartTimeTrial(RaceFormat.RollingHotlap);
+        if (main.CurrentState != GameScreenState.FlyingTimeTrial
+            || !builder.AreRaceGatesSuppressed
+            || main.RaceManager.Course.Gates.Count != 5
+            || main.RaceManager.GateVisuals.Count != 5)
+        {
+            Fail($"Check 11 FAILED (Double-gate/stale course regression): Expected 5 edited gates with builder gates suppressed, got state={main.CurrentState}, suppressed={builder.AreRaceGatesSuppressed}, gates={main.RaceManager.Course.Gates.Count}, visuals={main.RaceManager.GateVisuals.Count}.");
+            return false;
+        }
+
+        GD.Print("[PASS] Check 11: StadiumArena + TrackBuilder (4 custom gates + 2 obstacles, all 5 ground textures, NeonCyan/CarbonFiber paint, Undo/Redo, Save/Load JSON, <2-gate guard, live custom-track RaceCourseManager launch, and edit->MainMenu->RollingHotlap recompile + gate suppression) verified.");
         return true;
     }
 

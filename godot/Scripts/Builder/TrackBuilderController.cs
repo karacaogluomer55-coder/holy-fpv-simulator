@@ -115,6 +115,8 @@ public partial class TrackBuilderController : Node3D
 
     public int SpawnedObjectCount => _spawnedNodes.Count;
 
+    public bool AreRaceGatesSuppressed => _raceGatesSuppressed;
+
     public override void _Ready()
     {
         EnsureInitialized();
@@ -125,6 +127,11 @@ public partial class TrackBuilderController : Node3D
         if (!_initialized || !_isBuilderActive)
         {
             return;
+        }
+
+        if (_orbitLooking && !GodotInput.IsMouseButtonPressed(MouseButton.Right))
+        {
+            _orbitLooking = false;
         }
 
         float dt = float.IsFinite((float)delta) && delta > 0 ? Math.Min((float)delta, 0.1f) : 1f / 60f;
@@ -140,14 +147,13 @@ public partial class TrackBuilderController : Node3D
             return;
         }
 
-        // Ignore keyboard shortcuts while typing inside the Track Name LineEdit
-        if (GetViewport().GuiGetFocusOwner() is LineEdit)
-        {
-            return;
-        }
-
         if (@event is InputEventMouseButton mouseBtn)
         {
+            if (mouseBtn.Pressed && GetViewport().GuiGetFocusOwner() is LineEdit focusedEdit)
+            {
+                focusedEdit.ReleaseFocus();
+            }
+
             HandleMouseButton(mouseBtn);
             return;
         }
@@ -170,6 +176,12 @@ public partial class TrackBuilderController : Node3D
                 GetViewport().SetInputAsHandled();
             }
 
+            return;
+        }
+
+        // Ignore keyboard shortcuts while typing inside the Track Name LineEdit
+        if (GetViewport().GuiGetFocusOwner() is LineEdit)
+        {
             return;
         }
 
@@ -196,6 +208,7 @@ public partial class TrackBuilderController : Node3D
     {
         _orbitLooking = false;
         _isBuilderActive = false;
+        _raceGatesSuppressed = false;
         _spawnedNodes.Clear();
         _arena = null;
         if (_ghostRoot is not null)

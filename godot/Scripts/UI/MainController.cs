@@ -419,7 +419,7 @@ public partial class MainController : Node3D
         }
 
         _currentState = GameScreenState.TrackBuilder;
-        _raceManager?.StopTimeTrial();
+        _raceManager?.ClearCourse();
         _raceManager?.SetGatesVisible(false);
         _currentRunLapTimes.Clear();
         _flightTimeSec = 0f;
@@ -478,10 +478,6 @@ public partial class MainController : Node3D
         _trackBuilder.SetBuilderActive(false);
         _trackBuilder.EditorCamera.Current = false;
 
-        _raceManager!.LoadCustomCourse(build.Course, _trackBuilder.GetOrderedGateObjects(), _trackBuilder.MaterialLibrary);
-        _trackBuilder.SetRaceGatesSuppressed(true);
-        _spawnTransform = _raceManager.GetSpawnTransform();
-
         StartTimeTrial(format);
         return true;
     }
@@ -520,34 +516,30 @@ public partial class MainController : Node3D
 
         if (_activeMap == MapId.StadiumArena)
         {
-            if (!_raceManager!.HasLoadedCourse || _raceManager.Course.Gates.Count < 2)
+            if (_trackBuilder!.PlacedGateCount < 2)
             {
-                if (_trackBuilder!.PlacedGateCount < 2)
+                if (_trackBuilder.PlacedGateCount == 0 && _currentState != GameScreenState.TrackBuilder)
                 {
-                    if (_trackBuilder.CurrentTrack.Objects.Count == 0 && _currentState != GameScreenState.TrackBuilder)
-                    {
-                        _trackBuilder.LoadSampleCourse();
-                    }
-                    else
-                    {
-                        EnterTrackBuilder();
-                        _trackBuilderHud!.ShowStatusToast(CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
-                        return;
-                    }
+                    _trackBuilder.LoadSampleCourse();
                 }
-
-                TrackCourseBuildResult build = _trackBuilder.BuildCurrentRaceCourse();
-                if (!build.Success || build.Course is null)
+                else
                 {
                     EnterTrackBuilder();
-                    _trackBuilderHud!.ShowStatusToast(build.ErrorMessage ?? CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
+                    _trackBuilderHud!.ShowStatusToast(CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
                     return;
                 }
-
-                _raceManager.LoadCustomCourse(build.Course, _trackBuilder.GetOrderedGateObjects(), _trackBuilder.MaterialLibrary);
-                _trackBuilder.SetRaceGatesSuppressed(true);
             }
 
+            TrackCourseBuildResult build = _trackBuilder.BuildCurrentRaceCourse();
+            if (!build.Success || build.Course is null)
+            {
+                EnterTrackBuilder();
+                _trackBuilderHud!.ShowStatusToast(build.ErrorMessage ?? CustomTrackDefinition.InsufficientGatesErrorMessage, isError: true, durationSec: 4.5f);
+                return;
+            }
+
+            _raceManager!.LoadCustomCourse(build.Course, _trackBuilder.GetOrderedGateObjects(), _trackBuilder.MaterialLibrary);
+            _trackBuilder.SetRaceGatesSuppressed(true);
             _spawnTransform = _raceManager.GetSpawnTransform();
         }
 
