@@ -21,6 +21,7 @@ project/assembly_name="HolyFpv.Godot"
 [physics]
 
 common/physics_ticks_per_second=240
+3d/default_gravity=9.81
 
 [rendering]
 
