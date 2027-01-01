@@ -13,15 +13,28 @@ namespace HolyFpv.Godot.UI;
 
 /// <summary>
 /// Monospaced Betaflight-style FPV On-Screen Display rendered on CanvasLayer 5 (above FPV lens shader,
-/// below menu overlays). Supports Full, Minimal, and Off verbosity modes (F1).
+/// below menu overlays). Supports authentic Betaflight MAX7456 4:3 Analog Goggle presentation (with
+/// dynamic 14.5% safe margins, mAh drawn counter, ELRS LQ/RSSI/VTX channel line, and 1 Hz blinking
+/// DVR ● REC indicator) as well as full 16:9 widescreen Digital HD / Clean mode, and F1 verbosity cycling.
 /// </summary>
 public partial class BetaflightOsd : Control
 {
+    private static readonly Color Max7456White = Color.FromHtml("#f4f7fa");
+    private static readonly Color Max7456Soft = Color.FromHtml("#d4dde8");
+    private static readonly Color Max7456Hint = Color.FromHtml("#b9c4d0");
+    private static readonly Color Max7456Outline = new(0f, 0f, 0f, 1f);
+    private static readonly Color DvrRecRed = Color.FromHtml("#ff3434");
+
     private ArtificialHorizonControl? _horizon;
+    private Control? _safeAreaRoot;
     private StickOverlay? _stickOverlay;
 
     // Top-left
     private VBoxContainer? _topLeftBox;
+    private HBoxContainer? _analogTopLeftRow;
+    private Label? _craftCallsignLabel;
+    private Label? _analogFlightTimerLabel;
+    private Label? _dvrRecLabel;
     private Label? _modeAndPresetLabel;
     private Label? _cameraLabel;
     private Label? _perfLabel;
@@ -35,6 +48,7 @@ public partial class BetaflightOsd : Control
 
     // Top-right
     private VBoxContainer? _topRightBox;
+    private Label? _analogLinkLabel;
     private Label? _controllerLabel;
     private Label? _speedLabel;
     private Label? _altitudeLabel;
@@ -49,6 +63,7 @@ public partial class BetaflightOsd : Control
     private Label? _rssiLabel;
     private Label? _voltageLabel;
     private Label? _currentThrottleLabel;
+    private Label? _mahDrawnLabel;
 
     // Bottom-right
     private VBoxContainer? _bottomRightBox;
@@ -56,6 +71,12 @@ public partial class BetaflightOsd : Control
     private Label? _controlsHintLabel;
 
     private OsdVerbosity _verbosity = OsdVerbosity.Full;
+    private VideoFeedMode _videoMode = VideoFeedMode.AnalogVtx;
+    private bool _goggleMaskEnabled = true;
+    private CameraViewMode _activeViewMode = CameraViewMode.Fpv;
+
+    private float _mahDrawn;
+    private float _recBlinkClockSec;
     private float _toastRemainingSec;
     private float _goFlashRemainingSec;
     private RaceState _prevRaceState = RaceState.Idle;
@@ -68,19 +89,51 @@ public partial class BetaflightOsd : Control
         set
         {
             _verbosity = value;
-            ApplyVerbosity();
+            ApplyPresentationAndVerbosity();
         }
     }
+
+    public VideoFeedMode VideoMode => _videoMode;
+
+    public bool GoggleMaskEnabled => _goggleMaskEnabled;
+
+    public float MahDrawn => _mahDrawn;
+
+    public float SafeMarginLeft => _safeAreaRoot?.OffsetLeft ?? 20f;
+
+    public float SafeMarginRight => _safeAreaRoot is not null ? -_safeAreaRoot.OffsetRight : 20f;
 
     public override void _Ready()
     {
         EnsureBuilt();
     }
 
+    public override void _Notification(int what)
+    {
+        if (what == (long)NotificationResized && _built)
+        {
+            UpdateSafeMargins();
+        }
+    }
+
     public OsdVerbosity CycleVerbosity()
     {
         Verbosity = OsdFormatter.CycleVerbosity(_verbosity);
         return _verbosity;
+    }
+
+    public void SetVideoPresentation(VideoFeedMode mode, bool goggleMaskEnabled)
+    {
+        EnsureBuilt();
+        _videoMode = mode;
+        _goggleMaskEnabled = goggleMaskEnabled;
+        ApplyPresentationAndVerbosity();
+    }
+
+    public void ResetFlightStats(float initialMahDrawn = 0f)
+    {
+        _mahDrawn = float.IsFinite(initialMahDrawn) && initialMahDrawn > 0f ? initialMahDrawn : 0f;
+        _recBlinkClockSec = 0f;
     }
 
     public void ShowToast(string message, float durationSec = 1.8f)
@@ -101,6 +154,7 @@ public partial class BetaflightOsd : Control
         _goFlashRemainingSec = 0f;
         _prevRaceState = RaceState.Idle;
         _stickOverlay?.ClearTrail();
+        ResetFlightStats();
     }
 
     public void UpdateTelemetry(
@@ -139,14 +193,28 @@ public partial class BetaflightOsd : Control
 
         _prevRaceState = currRaceState;
 
+        FlightState tel = drone.CurrentTelemetry;
+        if (tel.IsArmed && float.IsFinite(tel.CurrentAmps) && tel.CurrentAmps > 0f)
+        {
+            _mahDrawn += tel.CurrentAmps * safeDt / 3.6f;
+        }
+
+        _recBlinkClockSec = (_recBlinkClockSec + safeDt) % 60f;
+
+        if (_activeViewMode != drone.CameraRig.ViewMode)
+        {
+            _activeViewMode = drone.CameraRig.ViewMode;
+            UpdateSafeMargins();
+        }
+
         if (_verbosity == OsdVerbosity.Off)
         {
             // Keep transient toasts (e.g., "OSD: OFF") visible briefly, hide everything else
             return;
         }
 
-        FlightState tel = drone.CurrentTelemetry;
         StickCommand cmd = drone.CurrentStickCommand;
+        VtxSignalState vtx = drone.CurrentVtxSignal;
         float speedMps = drone.LinearVelocity.Length();
         float altitudeM = MathF.Max(0f, drone.GlobalPosition.Y - 0.25f);
 
@@ -154,52 +222,66 @@ public partial class BetaflightOsd : Control
         _smoothedFrameMs = Mathf.Lerp(_smoothedFrameMs, Math.Clamp(rawFrameMs, 1f, 200f), 0.12f);
         double fps = Engine.GetFramesPerSecond();
 
-        // Top-Left
+        bool isAnalog = _videoMode == VideoFeedMode.AnalogVtx;
+        Color primaryInk = isAnalog ? Max7456White : BmwMotorsportStyle.InkWhite;
+
         string modeTag = OsdFormatter.FormatFlightModeTag(tel.FlightMode);
-        string presetName = drone.ActivePreset.Name.ToUpperInvariant();
-        _modeAndPresetLabel!.Text = $"{modeTag}  |  {presetName}";
-        _cameraLabel!.Text = OsdFormatter.FormatCameraTag(drone.CameraRig.ViewMode.ToString(), drone.CameraRig.UptiltDeg);
-        _perfLabel!.Text = string.Create(CultureInfo.InvariantCulture, $"{fps:0} FPS  {_smoothedFrameMs:0.0}ms");
-
-        // Top-Right
-        string ctrlTag = OsdFormatter.FormatControllerTag(
-            drone.InputBridge.ActiveProfile.Kind,
-            drone.InputBridge.UsingKeyboardMouse,
-            drone.InputBridge.ActiveDeviceName);
-        _controllerLabel!.Text = $"CTRL  {ctrlTag}";
-        _speedLabel!.Text = OsdFormatter.FormatSpeedKmh(speedMps);
-        _altitudeLabel!.Text = $"ALT  {OsdFormatter.FormatAltitudeM(altitudeM)}";
-
-        // Bottom-Left
-        VtxSignalState vtx = drone.CurrentVtxSignal;
-        _rssiLabel!.Text = OsdFormatter.FormatRssi(vtx.RssiPercent, vtx.ChannelLabel);
         OsdAlertLevel rssiLevel = OsdFormatter.EvaluateRssiSeverity(vtx.RssiPercent);
-        _rssiLabel.AddThemeColorOverride("font_color", rssiLevel switch
-        {
-            OsdAlertLevel.Critical => BmwMotorsportStyle.SemanticDanger,
-            OsdAlertLevel.Warning => BmwMotorsportStyle.SemanticWarning,
-            _ => BmwMotorsportStyle.InkWhite,
-        });
-
-        _voltageLabel!.Text = OsdFormatter.FormatVoltage(tel.BatteryVoltage, tel.CellVoltage);
+        Color rssiColor = ResolveAlertColor(rssiLevel, primaryInk);
         OsdAlertLevel battLevel = OsdFormatter.GetBatteryAlertLevel(tel.CellVoltage, drone.InfiniteBattery);
-        _voltageLabel.AddThemeColorOverride("font_color", battLevel switch
-        {
-            OsdAlertLevel.Critical => BmwMotorsportStyle.SemanticDanger,
-            OsdAlertLevel.Warning => BmwMotorsportStyle.SemanticWarning,
-            _ => BmwMotorsportStyle.InkWhite,
-        });
-        _currentThrottleLabel!.Text = $"{OsdFormatter.FormatCurrent(tel.CurrentAmps)}   THR {OsdFormatter.FormatThrottlePercent(cmd.Throttle)}";
+        Color battColor = ResolveAlertColor(battLevel, primaryInk);
 
-        // Bottom-Right
-        _flightTimerLabel!.Text = $"FLT  {OsdFormatter.FormatFlightClockMmSs(flightTimeSec)}";
-        if (drone.InputBridge.UsingKeyboardMouse)
+        if (isAnalog)
         {
-            _controlsHintLabel!.Text = "[W/S] THR  [A/D] YAW  [MOUSE] PITCH/ROLL\n[R] RESET  [C] CAM  [F1] OSD  [ESC] MENU";
+            // Authentic Betaflight MAX7456 Analog Goggle Layout
+            _craftCallsignLabel!.Text = OsdFormatter.FormatCraftCallsign(drone.ActivePreset.Id);
+            _analogFlightTimerLabel!.Text = OsdFormatter.FormatFlightClockMmSs(flightTimeSec);
+            UpdateDvrRecIndicator();
+            _perfLabel!.Text = string.Create(CultureInfo.InvariantCulture, $"{fps:0} FPS");
+
+            string channelShort = FormatAnalogChannelShort(vtx.ChannelLabel);
+            _analogLinkLabel!.Text = OsdFormatter.FormatAnalogLinkLine(vtx.RssiPercent, vtx.LinkQualityPercent, channelShort);
+            _analogLinkLabel.AddThemeColorOverride("font_color", rssiColor);
+            _speedLabel!.Text = OsdFormatter.FormatSpeedKmh(speedMps);
+            _altitudeLabel!.Text = $"ALT {OsdFormatter.FormatAltitudeM(altitudeM)}";
+
+            _voltageLabel!.Text = OsdFormatter.FormatVoltage(tel.BatteryVoltage, tel.CellVoltage);
+            _voltageLabel.AddThemeColorOverride("font_color", battColor);
+            _currentThrottleLabel!.Text = OsdFormatter.FormatCurrent(tel.CurrentAmps);
+            _mahDrawnLabel!.Text = OsdFormatter.FormatMahDrawn(_mahDrawn);
+
+            _flightTimerLabel!.Text = $"{modeTag}   THR {OsdFormatter.FormatThrottlePercent(cmd.Throttle)}";
+            _controlsHintLabel!.Text = drone.InputBridge.UsingKeyboardMouse
+                ? "[W/S] THR [A/D] YAW [MOUSE] P/R\n[R] RST [C] CAM [F1] OSD [ESC] MENU"
+                : "[B/AUX] ARM [R] RST [C] CAM [ESC] MENU";
         }
         else
         {
-            _controlsHintLabel!.Text = "[B/AUX] ARM  [F/AUX] TURTLE  [R] RESET\n[C] CAM  [[/]] TILT  [F1] OSD  [ESC] MENU";
+            // Full 16:9 Widescreen Digital HD / Clean Telemetry Layout
+            string presetName = drone.ActivePreset.Name.ToUpperInvariant();
+            _modeAndPresetLabel!.Text = $"{modeTag}  |  {presetName}";
+            _cameraLabel!.Text = OsdFormatter.FormatCameraTag(drone.CameraRig.ViewMode.ToString(), drone.CameraRig.UptiltDeg);
+            _perfLabel!.Text = string.Create(CultureInfo.InvariantCulture, $"{fps:0} FPS  {_smoothedFrameMs:0.0}ms");
+
+            string ctrlTag = OsdFormatter.FormatControllerTag(
+                drone.InputBridge.ActiveProfile.Kind,
+                drone.InputBridge.UsingKeyboardMouse,
+                drone.InputBridge.ActiveDeviceName);
+            _controllerLabel!.Text = $"CTRL  {ctrlTag}";
+            _speedLabel!.Text = OsdFormatter.FormatSpeedKmh(speedMps);
+            _altitudeLabel!.Text = $"ALT  {OsdFormatter.FormatAltitudeM(altitudeM)}";
+
+            _rssiLabel!.Text = OsdFormatter.FormatRssi(vtx.RssiPercent, vtx.ChannelLabel);
+            _rssiLabel.AddThemeColorOverride("font_color", rssiColor);
+
+            _voltageLabel!.Text = OsdFormatter.FormatVoltage(tel.BatteryVoltage, tel.CellVoltage);
+            _voltageLabel.AddThemeColorOverride("font_color", battColor);
+            _currentThrottleLabel!.Text = $"{OsdFormatter.FormatCurrent(tel.CurrentAmps)}   THR {OsdFormatter.FormatThrottlePercent(cmd.Throttle)}";
+
+            _flightTimerLabel!.Text = $"FLT  {OsdFormatter.FormatFlightClockMmSs(flightTimeSec)}";
+            _controlsHintLabel!.Text = drone.InputBridge.UsingKeyboardMouse
+                ? "[W/S] THR  [A/D] YAW  [MOUSE] PITCH/ROLL\n[R] RESET  [C] CAM  [F1] OSD  [ESC] MENU"
+                : "[B/AUX] ARM  [F/AUX] TURTLE  [R] RESET\n[C] CAM  [[/]] TILT  [F1] OSD  [ESC] MENU";
         }
 
         // Horizon & Sticks
@@ -225,12 +307,7 @@ public partial class BetaflightOsd : Control
         {
             _alertLabel!.Visible = true;
             _alertLabel.Text = $"! {primaryAlert.Value.Message} !";
-            _alertLabel.AddThemeColorOverride("font_color", primaryAlert.Value.Level switch
-            {
-                OsdAlertLevel.Critical => BmwMotorsportStyle.SemanticDanger,
-                OsdAlertLevel.Warning => BmwMotorsportStyle.SemanticWarning,
-                _ => BmwMotorsportStyle.InkWhite,
-            });
+            _alertLabel.AddThemeColorOverride("font_color", ResolveAlertColor(primaryAlert.Value.Level, primaryInk));
         }
         else
         {
@@ -238,10 +315,26 @@ public partial class BetaflightOsd : Control
         }
 
         // Time Trial Race HUD
-        UpdateRaceHud(raceSession, isTimeTrial);
+        UpdateRaceHud(raceSession, isTimeTrial, isAnalog);
     }
 
-    private void UpdateRaceHud(RaceSession? session, bool isTimeTrial)
+    private void UpdateDvrRecIndicator()
+    {
+        if (_dvrRecLabel is null)
+        {
+            return;
+        }
+
+        // Smooth 1 Hz DVR blink (vivid full-bright red for 60% duty cycle, soft pulse dip for 40%)
+        float phase = _recBlinkClockSec % 1.0f;
+        float alpha = phase < 0.55f
+            ? 1.0f
+            : Mathf.Lerp(0.35f, 1.0f, MathF.Abs(((phase - 0.55f) / 0.45f) * 2f - 1f));
+        _dvrRecLabel.Text = "● REC";
+        _dvrRecLabel.AddThemeColorOverride("font_color", new Color(DvrRecRed.R, DvrRecRed.G, DvrRecRed.B, alpha));
+    }
+
+    private void UpdateRaceHud(RaceSession? session, bool isTimeTrial, bool isAnalog)
     {
         bool showRace = isTimeTrial && session is not null && session.State != RaceState.Idle;
         _raceHudBox!.Visible = showRace;
@@ -255,12 +348,22 @@ public partial class BetaflightOsd : Control
         int totalGates = session.Course?.Gates.Count ?? 14;
         string gateText = OsdFormatter.FormatGateProgress(session.NextGateIndex, totalGates);
         string lapText = OsdFormatter.FormatLapTag(session.Format, session.CurrentLap, session.TotalLaps);
-        _raceGateLapLabel!.Text = $"{gateText}   |   {lapText}";
-
         float timerVal = session.Format == RaceFormat.RollingHotlap
             ? session.CurrentLapElapsedSec
             : session.ElapsedSec;
-        _raceTimerLabel!.Text = OsdFormatter.FormatTimerMmSsCc(timerVal);
+        string timerText = OsdFormatter.FormatTimerMmSsCc(timerVal);
+
+        if (isAnalog)
+        {
+            _raceGateLapLabel!.Text = $"{gateText}  {lapText}  {timerText}";
+            _raceTimerLabel!.Visible = false;
+        }
+        else
+        {
+            _raceGateLapLabel!.Text = $"{gateText}   |   {lapText}";
+            _raceTimerLabel!.Text = timerText;
+            _raceTimerLabel.Visible = true;
+        }
 
         string splitText = OsdFormatter.FormatSplitDelta(session.SplitDeltaSec);
         _raceSplitLabel!.Visible = !string.IsNullOrEmpty(splitText);
@@ -287,30 +390,44 @@ public partial class BetaflightOsd : Control
         }
     }
 
-    private void ApplyVerbosity()
+    private void ApplyPresentationAndVerbosity()
     {
         EnsureBuilt();
 
         bool showAny = _verbosity != OsdVerbosity.Off;
         bool full = _verbosity == OsdVerbosity.Full;
+        bool isAnalog = _videoMode == VideoFeedMode.AnalogVtx;
 
+        // Top-Left
         _topLeftBox!.Visible = showAny;
-        _cameraLabel!.Visible = full;
+        _analogTopLeftRow!.Visible = showAny && isAnalog;
+        _dvrRecLabel!.Visible = showAny && isAnalog;
+        _modeAndPresetLabel!.Visible = showAny && !isAnalog;
+        _cameraLabel!.Visible = full && !isAnalog;
         _perfLabel!.Visible = full;
 
+        // Top-Right
         _topRightBox!.Visible = showAny;
-        _controllerLabel!.Visible = full;
+        _analogLinkLabel!.Visible = showAny && isAnalog;
+        _controllerLabel!.Visible = full && !isAnalog;
+        _speedLabel!.Visible = showAny;
         _altitudeLabel!.Visible = full;
 
+        // Bottom-Left
         _bottomLeftBox!.Visible = showAny;
-        _rssiLabel!.Visible = showAny;
+        _rssiLabel!.Visible = showAny && !isAnalog;
+        _voltageLabel!.Visible = showAny;
         _currentThrottleLabel!.Visible = full;
+        _mahDrawnLabel!.Visible = full && isAnalog;
 
+        // Bottom-Right
         _bottomRightBox!.Visible = showAny;
-        _controlsHintLabel!.Visible = showAny;
+        _flightTimerLabel!.Visible = showAny;
+        _controlsHintLabel!.Visible = isAnalog ? full : showAny;
 
+        // Horizon & Sticks
         _stickOverlay!.Visible = full;
-        _horizon!.Visible = showAny;
+        _horizon!.Visible = showAny && _activeViewMode == CameraViewMode.Fpv;
 
         if (!showAny)
         {
@@ -318,6 +435,127 @@ public partial class BetaflightOsd : Control
             _countdownLabel!.Visible = false;
             _alertLabel!.Visible = false;
         }
+
+        ApplyTypographyStyle(isAnalog);
+        UpdateSafeMargins();
+    }
+
+    private void ApplyTypographyStyle(bool isAnalog)
+    {
+        int outlinePx = isAnalog ? 3 : 2;
+        Color primary = isAnalog ? Max7456White : BmwMotorsportStyle.InkWhite;
+        Color secondary = isAnalog ? Max7456Soft : BmwMotorsportStyle.BodyText;
+        Color hint = isAnalog ? Max7456Hint : BmwMotorsportStyle.BodyText;
+
+        ConfigureLabelStyle(_craftCallsignLabel!, 16, outlinePx, primary);
+        ConfigureLabelStyle(_analogFlightTimerLabel!, 15, outlinePx, primary);
+        ConfigureLabelStyle(_dvrRecLabel!, 14, outlinePx, DvrRecRed);
+        ConfigureLabelStyle(_modeAndPresetLabel!, 15, outlinePx, primary);
+        ConfigureLabelStyle(_cameraLabel!, 13, outlinePx, secondary);
+        ConfigureLabelStyle(_perfLabel!, isAnalog ? 12 : 12, outlinePx, secondary);
+
+        ConfigureLabelStyle(_raceGateLapLabel!, isAnalog ? 15 : 14, outlinePx, isAnalog ? primary : secondary);
+        ConfigureLabelStyle(_raceTimerLabel!, 24, outlinePx, primary);
+        ConfigureLabelStyle(_raceSplitLabel!, 14, outlinePx, BmwMotorsportStyle.SemanticSuccess);
+        ConfigureLabelStyle(_unrankedBadge!, 12, outlinePx, BmwMotorsportStyle.SemanticWarning);
+
+        ConfigureLabelStyle(_analogLinkLabel!, 14, outlinePx, primary);
+        ConfigureLabelStyle(_controllerLabel!, 13, outlinePx, secondary);
+        ConfigureLabelStyle(_speedLabel!, isAnalog ? 16 : 18, outlinePx, primary);
+        ConfigureLabelStyle(_altitudeLabel!, 13, outlinePx, secondary);
+
+        ConfigureLabelStyle(_rssiLabel!, 13, outlinePx, primary);
+        ConfigureLabelStyle(_voltageLabel!, 16, outlinePx, primary);
+        ConfigureLabelStyle(_currentThrottleLabel!, 14, outlinePx, isAnalog ? primary : secondary);
+        ConfigureLabelStyle(_mahDrawnLabel!, 14, outlinePx, secondary);
+
+        ConfigureLabelStyle(_flightTimerLabel!, isAnalog ? 15 : 16, outlinePx, primary);
+        ConfigureLabelStyle(_controlsHintLabel!, isAnalog ? 10 : 11, isAnalog ? 2 : 2, hint);
+        ConfigureLabelStyle(_toastLabel!, 15, outlinePx, primary);
+    }
+
+    private void UpdateSafeMargins()
+    {
+        if (_safeAreaRoot is null || _stickOverlay is null)
+        {
+            return;
+        }
+
+        bool useMaskMargins = _videoMode == VideoFeedMode.AnalogVtx
+            && _goggleMaskEnabled
+            && _activeViewMode == CameraViewMode.Fpv;
+
+        if (useMaskMargins)
+        {
+            Vector2 vpSize = GetViewportRect().Size;
+            if (vpSize.X < 320f || vpSize.Y < 200f)
+            {
+                vpSize = new Vector2(1280f, 720f);
+            }
+
+            float vpAspect = vpSize.X / MathF.Max(vpSize.Y, 1f);
+            float bezelLeftFrac = MathF.Max(0f, 0.5f - (0.5f * ((4f / 3f) / MathF.Max(vpAspect, 0.5f))));
+            float horizMargin = MathF.Max(20f, MathF.Round(vpSize.X * (bezelLeftFrac + 0.02f)));
+
+            _safeAreaRoot.OffsetLeft = horizMargin;
+            _safeAreaRoot.OffsetRight = -horizMargin;
+            _safeAreaRoot.OffsetTop = 28f;
+            _safeAreaRoot.OffsetBottom = -24f;
+
+            _stickOverlay.BoxSize = 56f;
+            _stickOverlay.BoxGap = 12f;
+        }
+        else
+        {
+            _safeAreaRoot.OffsetLeft = 20f;
+            _safeAreaRoot.OffsetRight = -20f;
+            _safeAreaRoot.OffsetTop = 18f;
+            _safeAreaRoot.OffsetBottom = -18f;
+
+            _stickOverlay.BoxSize = 62f;
+            _stickOverlay.BoxGap = 14f;
+        }
+    }
+
+    private static void ConfigureLabelStyle(Label label, int fontSize, int outlineSize, Color color)
+    {
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        label.AddThemeConstantOverride("outline_size", outlineSize);
+        label.AddThemeColorOverride("font_outline_color", Max7456Outline);
+        label.AddThemeColorOverride("font_color", color);
+    }
+
+    private static Color ResolveAlertColor(OsdAlertLevel level, Color normalColor) => level switch
+    {
+        OsdAlertLevel.Critical => BmwMotorsportStyle.SemanticDanger,
+        OsdAlertLevel.Warning => BmwMotorsportStyle.SemanticWarning,
+        _ => normalColor,
+    };
+
+    private static string FormatAnalogChannelShort(string? channelLabel)
+    {
+        if (string.IsNullOrWhiteSpace(channelLabel))
+        {
+            return "R:1:600";
+        }
+
+        string trimmed = channelLabel.Trim();
+        if (trimmed.Contains(':', StringComparison.Ordinal))
+        {
+            return trimmed.ToUpperInvariant();
+        }
+
+        // Convert standard "R1 600mW" -> "R:1:600"
+        string[] parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && parts[0].Length >= 2)
+        {
+            char band = char.ToUpperInvariant(parts[0][0]);
+            string channel = parts[0][1..];
+            string power = parts[1].Replace("mW", string.Empty, StringComparison.OrdinalIgnoreCase);
+            return $"{band}:{channel}:{power}";
+        }
+
+        return "R:1:600";
     }
 
     private void EnsureBuilt()
@@ -338,25 +576,21 @@ public partial class BetaflightOsd : Control
         BmwMotorsportStyle.SetFullRect(_horizon);
         AddChild(_horizon);
 
-        // Safe margin container for edge HUD telemetry
-        var margin = new MarginContainer
+        // Dynamic safe-zone overlay root (adjusts OffsetLeft/OffsetRight to 14.5% inside 4:3 goggle mask or 20px full 16:9)
+        _safeAreaRoot = new Control
         {
+            Name = "SafeAreaRoot",
             MouseFilter = MouseFilterEnum.Ignore,
+            AnchorLeft = 0f,
+            AnchorTop = 0f,
+            AnchorRight = 1f,
+            AnchorBottom = 1f,
+            OffsetLeft = 20f,
+            OffsetTop = 18f,
+            OffsetRight = -20f,
+            OffsetBottom = -18f,
         };
-        BmwMotorsportStyle.SetFullRect(margin);
-        margin.AddThemeConstantOverride("margin_left", 22);
-        margin.AddThemeConstantOverride("margin_right", 22);
-        margin.AddThemeConstantOverride("margin_top", 18);
-        margin.AddThemeConstantOverride("margin_bottom", 18);
-        AddChild(margin);
-
-        var overlayRoot = new Control
-        {
-            MouseFilter = MouseFilterEnum.Ignore,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            SizeFlagsVertical = SizeFlags.ExpandFill,
-        };
-        margin.AddChild(overlayRoot);
+        AddChild(_safeAreaRoot);
 
         // TOP-LEFT
         _topLeftBox = new VBoxContainer
@@ -364,7 +598,7 @@ public partial class BetaflightOsd : Control
             MouseFilter = MouseFilterEnum.Ignore,
             AnchorLeft = 0f,
             AnchorTop = 0f,
-            AnchorRight = 0.40f,
+            AnchorRight = 0.42f,
             AnchorBottom = 0f,
             OffsetLeft = 0f,
             OffsetTop = 0f,
@@ -373,7 +607,22 @@ public partial class BetaflightOsd : Control
             GrowVertical = GrowDirection.End,
         };
         _topLeftBox.AddThemeConstantOverride("separation", 3);
-        overlayRoot.AddChild(_topLeftBox);
+        _safeAreaRoot.AddChild(_topLeftBox);
+
+        _analogTopLeftRow = new HBoxContainer
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _analogTopLeftRow.AddThemeConstantOverride("separation", 14);
+        _topLeftBox.AddChild(_analogTopLeftRow);
+
+        _craftCallsignLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Left, Max7456White);
+        _analogFlightTimerLabel = BmwMotorsportStyle.CreateOsdLabel(15, HorizontalAlignment.Left, Max7456White);
+        _dvrRecLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Left, DvrRecRed);
+        _dvrRecLabel.Text = "● REC";
+        _analogTopLeftRow.AddChild(_craftCallsignLabel);
+        _analogTopLeftRow.AddChild(_analogFlightTimerLabel);
+        _analogTopLeftRow.AddChild(_dvrRecLabel);
 
         _modeAndPresetLabel = BmwMotorsportStyle.CreateOsdLabel(15, HorizontalAlignment.Left);
         _cameraLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Left, BmwMotorsportStyle.BodyText);
@@ -388,9 +637,9 @@ public partial class BetaflightOsd : Control
             MouseFilter = MouseFilterEnum.Ignore,
             Visible = false,
             Alignment = BoxContainer.AlignmentMode.Begin,
-            AnchorLeft = 0.25f,
+            AnchorLeft = 0.22f,
             AnchorTop = 0f,
-            AnchorRight = 0.75f,
+            AnchorRight = 0.78f,
             AnchorBottom = 0f,
             OffsetLeft = 0f,
             OffsetTop = 0f,
@@ -399,7 +648,7 @@ public partial class BetaflightOsd : Control
             GrowVertical = GrowDirection.End,
         };
         _raceHudBox.AddThemeConstantOverride("separation", 2);
-        overlayRoot.AddChild(_raceHudBox);
+        _safeAreaRoot.AddChild(_raceHudBox);
 
         _raceGateLapLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Center, BmwMotorsportStyle.BodyText);
         _raceTimerLabel = BmwMotorsportStyle.CreateOsdLabel(24, HorizontalAlignment.Center, BmwMotorsportStyle.InkWhite);
@@ -417,7 +666,7 @@ public partial class BetaflightOsd : Control
         _topRightBox = new VBoxContainer
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            AnchorLeft = 0.60f,
+            AnchorLeft = 0.54f,
             AnchorTop = 0f,
             AnchorRight = 1f,
             AnchorBottom = 0f,
@@ -428,11 +677,13 @@ public partial class BetaflightOsd : Control
             GrowVertical = GrowDirection.End,
         };
         _topRightBox.AddThemeConstantOverride("separation", 3);
-        overlayRoot.AddChild(_topRightBox);
+        _safeAreaRoot.AddChild(_topRightBox);
 
+        _analogLinkLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Right, Max7456White);
         _controllerLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Right, BmwMotorsportStyle.BodyText);
         _speedLabel = BmwMotorsportStyle.CreateOsdLabel(18, HorizontalAlignment.Right, BmwMotorsportStyle.InkWhite);
         _altitudeLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Right, BmwMotorsportStyle.BodyText);
+        _topRightBox.AddChild(_analogLinkLabel);
         _topRightBox.AddChild(_controllerLabel);
         _topRightBox.AddChild(_speedLabel);
         _topRightBox.AddChild(_altitudeLabel);
@@ -443,7 +694,7 @@ public partial class BetaflightOsd : Control
             MouseFilter = MouseFilterEnum.Ignore,
             AnchorLeft = 0f,
             AnchorTop = 1f,
-            AnchorRight = 0.38f,
+            AnchorRight = 0.36f,
             AnchorBottom = 1f,
             OffsetLeft = 0f,
             OffsetTop = 0f,
@@ -452,14 +703,16 @@ public partial class BetaflightOsd : Control
             GrowVertical = GrowDirection.Begin,
         };
         _bottomLeftBox.AddThemeConstantOverride("separation", 3);
-        overlayRoot.AddChild(_bottomLeftBox);
+        _safeAreaRoot.AddChild(_bottomLeftBox);
 
         _rssiLabel = BmwMotorsportStyle.CreateOsdLabel(13, HorizontalAlignment.Left, BmwMotorsportStyle.InkWhite);
         _voltageLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Left, BmwMotorsportStyle.InkWhite);
         _currentThrottleLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Left, BmwMotorsportStyle.BodyText);
+        _mahDrawnLabel = BmwMotorsportStyle.CreateOsdLabel(14, HorizontalAlignment.Left, Max7456Soft);
         _bottomLeftBox.AddChild(_rssiLabel);
         _bottomLeftBox.AddChild(_voltageLabel);
         _bottomLeftBox.AddChild(_currentThrottleLabel);
+        _bottomLeftBox.AddChild(_mahDrawnLabel);
 
         // BOTTOM-CENTER (Stick Overlay)
         _stickOverlay = new StickOverlay
@@ -472,13 +725,13 @@ public partial class BetaflightOsd : Control
         _stickOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom, LayoutPresetMode.Minsize);
         _stickOverlay.GrowHorizontal = GrowDirection.Both;
         _stickOverlay.GrowVertical = GrowDirection.Begin;
-        overlayRoot.AddChild(_stickOverlay);
+        _safeAreaRoot.AddChild(_stickOverlay);
 
         // BOTTOM-RIGHT
         _bottomRightBox = new VBoxContainer
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            AnchorLeft = 0.58f,
+            AnchorLeft = 0.60f,
             AnchorTop = 1f,
             AnchorRight = 1f,
             AnchorBottom = 1f,
@@ -489,7 +742,7 @@ public partial class BetaflightOsd : Control
             GrowVertical = GrowDirection.Begin,
         };
         _bottomRightBox.AddThemeConstantOverride("separation", 4);
-        overlayRoot.AddChild(_bottomRightBox);
+        _safeAreaRoot.AddChild(_bottomRightBox);
 
         _flightTimerLabel = BmwMotorsportStyle.CreateOsdLabel(16, HorizontalAlignment.Right, BmwMotorsportStyle.InkWhite);
         _controlsHintLabel = BmwMotorsportStyle.CreateOsdLabel(11, HorizontalAlignment.Right, BmwMotorsportStyle.BodyText);
@@ -507,7 +760,7 @@ public partial class BetaflightOsd : Control
         _countdownLabel.OffsetTop = -125f;
         _countdownLabel.OffsetBottom = -55f;
         _countdownLabel.Visible = false;
-        overlayRoot.AddChild(_countdownLabel);
+        _safeAreaRoot.AddChild(_countdownLabel);
 
         _alertLabel = BmwMotorsportStyle.CreateOsdLabel(20, HorizontalAlignment.Center, BmwMotorsportStyle.SemanticWarning);
         _alertLabel.AddThemeConstantOverride("outline_size", 5);
@@ -521,7 +774,7 @@ public partial class BetaflightOsd : Control
         _alertLabel.OffsetTop = 54f;
         _alertLabel.OffsetBottom = 84f;
         _alertLabel.Visible = false;
-        overlayRoot.AddChild(_alertLabel);
+        _safeAreaRoot.AddChild(_alertLabel);
 
         _toastLabel = BmwMotorsportStyle.CreateOsdLabel(15, HorizontalAlignment.Center, BmwMotorsportStyle.InkWhite);
         _toastLabel.AnchorLeft = 0f;
@@ -533,8 +786,8 @@ public partial class BetaflightOsd : Control
         _toastLabel.OffsetTop = 90f;
         _toastLabel.OffsetBottom = 116f;
         _toastLabel.Visible = false;
-        overlayRoot.AddChild(_toastLabel);
+        _safeAreaRoot.AddChild(_toastLabel);
 
-        ApplyVerbosity();
+        ApplyPresentationAndVerbosity();
     }
 }

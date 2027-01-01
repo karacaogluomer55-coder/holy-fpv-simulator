@@ -5,6 +5,7 @@ uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 // 0 = AnalogVtx (5.8 GHz FPV goggles), 1 = DigitalHd, 2 = Clean
 uniform int video_mode = 0;
 uniform bool fisheye_enabled = true;
+uniform float goggle_mask_enabled = 0.0;
 
 uniform float distortion_k : hint_range(0.0, 0.4) = 0.14;
 uniform float chromatic_strength : hint_range(0.0, 0.01) = 0.0022;
@@ -179,9 +180,47 @@ void fragment() {
 		float scan = sin(FRAGCOORD.y * 3.14159265) * 0.5 + 0.5;
 		color *= (1.0 - scanline_strength * 0.24 * scan);
 
-		float vignette = smoothstep(0.54, 1.66, r2) * (vignette_strength + speed_factor * 0.24 + glitch * 0.14);
+		float vp_aspect = SCREEN_PIXEL_SIZE.y / max(SCREEN_PIXEL_SIZE.x, 1e-5);
+		float half_w_43 = min(0.5, 0.5 * ((4.0 / 3.0) / max(vp_aspect, 0.1)));
+		float half_h_43 = 0.484;
+
+		float active_r2 = r2;
+		if (goggle_mask_enabled > 0.5) {
+			vec2 goggle_centered = vec2(
+				(SCREEN_UV.x - 0.5) / max(half_w_43, 0.01),
+				(SCREEN_UV.y - 0.5) / half_h_43);
+			active_r2 = dot(goggle_centered, goggle_centered);
+		}
+
+		float vignette = smoothstep(0.54, 1.66, active_r2) * (vignette_strength + speed_factor * 0.24 + glitch * 0.14);
 		vec3 analog_glare = compute_sun_glare(uv_g, sun_screen_uv, sun_glare_strength * 0.92, sun_glare_color, SCREEN_PIXEL_SIZE);
 		final_color = color * (1.0 - clamp(vignette, 0.0, 0.68)) + analog_glare;
+
+		// 7. Authentic 4:3 Analog Goggle CRT Optical Bezel Mask (only in Analog 5.8G when enabled)
+		if (goggle_mask_enabled > 0.5) {
+			vec2 p_aspect = vec2((SCREEN_UV.x - 0.5) * vp_aspect, SCREEN_UV.y - 0.5);
+			vec2 box_half = vec2(half_w_43 * vp_aspect, half_h_43);
+			float corner_r = 0.068;
+			vec2 q = abs(p_aspect) - (box_half - vec2(corner_r));
+			float sdf = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - corner_r;
+
+			// Soft optical eyepiece inner falloff + crisp rounded CRT aperture
+			float viewport_mask = 1.0 - smoothstep(-0.004, 0.008, sdf);
+			float inner_shadow = smoothstep(-0.048, -0.002, sdf) * 0.30;
+			vec3 inside_col = final_color * (1.0 - inner_shadow);
+
+			// Dark matte goggle optical housing (#040507) with faint molded depth near rim
+			vec3 housing_base = vec3(0.0157, 0.0196, 0.0275);
+			float housing_sheen = exp(-max(sdf, 0.0) * 16.0) * 0.022;
+			vec3 housing_col = housing_base + vec3(0.016, 0.020, 0.028) * housing_sheen;
+
+			// Faint inner glass rim highlight around the 4:3 CRT lens perimeter
+			float rim_band = exp(-pow((sdf - 0.0025) / 0.0042, 2.0));
+			float top_left_bias = clamp(0.65 - (p_aspect.y * 0.45) - (p_aspect.x * 0.18), 0.35, 1.0);
+			vec3 glass_rim = vec3(0.32, 0.38, 0.46) * (rim_band * 0.16 * top_left_bias);
+
+			final_color = mix(housing_col, inside_col, viewport_mask) + glass_rim;
+		}
 	}
 
 	COLOR = vec4(final_color, 1.0);

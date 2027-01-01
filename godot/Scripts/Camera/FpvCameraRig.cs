@@ -152,7 +152,18 @@ public partial class FpvCameraRig : Node3D
     public bool AnalogGoggleMaskEnabled
     {
         get => _analogGoggleMaskEnabled;
-        set => _analogGoggleMaskEnabled = value;
+        set
+        {
+            _analogGoggleMaskEnabled = value;
+            SyncVideoUniforms();
+            UpdateLensOverlayVisibility();
+        }
+    }
+
+    public bool AnalogGoggleMask
+    {
+        get => AnalogGoggleMaskEnabled;
+        set => AnalogGoggleMaskEnabled = value;
     }
 
     /// <summary>
@@ -631,6 +642,7 @@ public partial class FpvCameraRig : Node3D
 
         _lensMaterial.SetShaderParameter("video_mode", (int)_videoMode);
         _lensMaterial.SetShaderParameter("fisheye_enabled", _fisheyeEnabled);
+        _lensMaterial.SetShaderParameter("goggle_mask_enabled", (isAnalog && _analogGoggleMaskEnabled) ? 1.0f : 0.0f);
         _lensMaterial.SetShaderParameter("static_intensity", isAnalog ? Math.Clamp(_lastVtxSignal.StaticIntensity, 0f, 1f) : 0f);
         _lensMaterial.SetShaderParameter("rolling_glitch", isAnalog ? Math.Clamp(_lastVtxSignal.RollingGlitch, 0f, 1f) : 0f);
         _lensMaterial.SetShaderParameter("chroma_bleed", isAnalog ? Math.Clamp(_lastVtxSignal.ChromaBleed, 0f, 1f) : 0f);
