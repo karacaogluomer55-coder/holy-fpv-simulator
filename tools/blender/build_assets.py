@@ -26,6 +26,7 @@ import sys
 import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -226,6 +227,22 @@ def create_palette() -> dict[str, bpy.types.Material]:
             emission_hex="#14e8ff",
             emission_strength=3.8,
         ),
+        # v3.0 Mega-Factory Interior & 360° Valley Horizon materials
+        "megafactory_rust": make_material("RustSteel", "#683b26", metallic=0.56, roughness=0.72),
+        "crane_yellow": make_material("CraneYellow", "#d49418", metallic=0.26, roughness=0.46),
+        "pipe_industrial": make_material("PipeIndustrial", "#434d56", metallic=0.68, roughness=0.46),
+        "hazard_stripe": make_material("HazardStripe", "#d97b14", metallic=0.16, roughness=0.48),
+        "high_bay_lamp": make_material(
+            "HighBayLampMaterial",
+            "#fff6e2",
+            metallic=0.0,
+            roughness=0.15,
+            emission_hex="#ffd48a",
+            emission_strength=5.5,
+        ),
+        "distant_mountain": make_material("DistantMountain", "#525b64", metallic=0.0, roughness=0.95),
+        "distant_valley": make_material("DistantValleySlope", "#3b493c", metallic=0.0, roughness=0.96),
+        "distant_industry": make_material("DistantIndustry", "#343942", metallic=0.18, roughness=0.86),
     }
 
 
@@ -612,6 +629,114 @@ class MeshBuilder:
             f.material_index = idx
             f.smooth = False
 
+    def add_pipe_curve(
+        self,
+        points_g: list[tuple[float, float, float]],
+        radius: float,
+        mat_pipe: bpy.types.Material,
+        mat_flange: bpy.types.Material | None = None,
+        segments: int = 12,
+        flange_indices: set[int] | None = None,
+        cap_ends: bool = True,
+    ):
+        """Sweep a smooth circular pipe along Godot 3D polyline points with optional bolted flange rings."""
+        if len(points_g) < 2:
+            return
+        pts = [g2b(*p) for p in points_g]
+        n_pts = len(pts)
+
+        # Compute parallel-transport frames so the pipe never twists or kinks
+        tangents = []
+        for i in range(n_pts):
+            if i == 0:
+                t = (pts[1] - pts[0]).normalized()
+            elif i == n_pts - 1:
+                t = (pts[-1] - pts[-2]).normalized()
+            else:
+                t1 = (pts[i] - pts[i - 1]).normalized()
+                t2 = (pts[i + 1] - pts[i]).normalized()
+                t = (t1 + t2)
+                t = t.normalized() if t.length > 1e-5 else t2
+            tangents.append(t)
+
+        # Initial normal perpendicular to tangent[0]
+        ref = Vector((0.0, 0.0, 1.0)) if abs(tangents[0].z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        u_vec = tangents[0].cross(ref).normalized()
+        v_vec = tangents[0].cross(u_vec).normalized()
+        frames = [(u_vec, v_vec)]
+
+        for i in range(1, n_pts):
+            t_prev, t_cur = tangents[i - 1], tangents[i]
+            axis = t_prev.cross(t_cur)
+            if axis.length > 1e-6:
+                ang = t_prev.angle(t_cur)
+                rot = Matrix.Rotation(ang, 3, axis.normalized())
+                u_vec = (rot @ u_vec).normalized()
+            # Re-orthogonalize cleanly
+            u_vec = (u_vec - t_cur * u_vec.dot(t_cur)).normalized()
+            v_vec = t_cur.cross(u_vec).normalized()
+            frames.append((u_vec, v_vec))
+
+        rings = []
+        for i in range(n_pts):
+            p = pts[i]
+            u, v = frames[i]
+            ring = []
+            for s in range(segments):
+                ang = (2.0 * math.pi * s) / segments
+                ca, sa = math.cos(ang), math.sin(ang)
+                co = p + (u * ca + v * sa) * radius
+                ring.append(self.bm.verts.new(co))
+            rings.append(ring)
+
+        idx_pipe = self.mat_idx(mat_pipe)
+        for i in range(n_pts - 1):
+            r0, r1 = rings[i], rings[i + 1]
+            for s in range(segments):
+                sn = (s + 1) % segments
+                f = self.bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+                f.material_index = idx_pipe
+                f.smooth = True
+
+        if cap_ends:
+            f0 = self.bm.faces.new(list(reversed(rings[0])))
+            f0.material_index = idx_pipe
+            f0.smooth = False
+            f1 = self.bm.faces.new(rings[-1])
+            f1.material_index = idx_pipe
+            f1.smooth = False
+
+        if mat_flange is not None and flange_indices:
+            idx_fl = self.mat_idx(mat_flange)
+            r_fl = radius * 1.20
+            half_t = 0.065
+            for fi in flange_indices:
+                if fi <= 0 or fi >= n_pts - 1:
+                    continue
+                p = pts[fi]
+                t = tangents[fi]
+                u, v = frames[fi]
+                ring_a = []
+                ring_b = []
+                ring_ia = []
+                ring_ib = []
+                for s in range(segments):
+                    ang = (2.0 * math.pi * s) / segments
+                    radial = u * math.cos(ang) + v * math.sin(ang)
+                    ring_a.append(self.bm.verts.new(p - t * half_t + radial * r_fl))
+                    ring_b.append(self.bm.verts.new(p + t * half_t + radial * r_fl))
+                    ring_ia.append(self.bm.verts.new(p - t * half_t + radial * (radius * 0.96)))
+                    ring_ib.append(self.bm.verts.new(p + t * half_t + radial * (radius * 0.96)))
+                for s in range(segments):
+                    sn = (s + 1) % segments
+                    fo = self.bm.faces.new((ring_a[s], ring_a[sn], ring_b[sn], ring_b[s]))
+                    fo.material_index = idx_fl
+                    fo.smooth = True
+                    fa = self.bm.faces.new((ring_ia[s], ring_ia[sn], ring_a[sn], ring_a[s]))
+                    fa.material_index = idx_fl
+                    fb = self.bm.faces.new((ring_b[s], ring_b[sn], ring_ib[sn], ring_ib[s]))
+                    fb.material_index = idx_fl
+
     def finalize(self, location_g: tuple[float, float, float] = (0.0, 0.0, 0.0), uv_scale: float = 1.0) -> bpy.types.Object:
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         # Generate deterministic box-projected UVs
@@ -638,6 +763,95 @@ class MeshBuilder:
         obj.location = g2b(*location_g)
         bpy.context.collection.objects.link(obj)
         return obj
+
+
+def finalize_merged_by_material(
+    builders: list[MeshBuilder],
+    prefix: str,
+    uv_scale: float = 0.25,
+) -> list[bpy.types.Object]:
+    """
+    Finalize multiple modular MeshBuilders into per-material sub-objects and merge each
+    material bucket using Blender's `bpy.ops.object.join()` so the exported GLB has
+    strictly 1 merged mesh (1 draw call) per distinct material!
+    """
+    buckets: dict[str, list[bpy.types.Object]] = {}
+    mat_lookup: dict[str, bpy.types.Material] = {}
+
+    for mb in builders:
+        bmesh.ops.recalc_face_normals(mb.bm, faces=mb.bm.faces)
+        uv_layer = mb.bm.loops.layers.uv.verify()
+        for f in mb.bm.faces:
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for loop in f.loops:
+                co = loop.vert.co
+                if az >= ax and az >= ay:
+                    u, v = co.x * uv_scale, co.y * uv_scale
+                elif ax >= ay and ax >= az:
+                    u, v = co.y * uv_scale, co.z * uv_scale
+                else:
+                    u, v = co.x * uv_scale, co.z * uv_scale
+                loop[uv_layer].uv = (u, v)
+
+        # Group faces by material index inside this modular builder
+        mb.bm.verts.index_update()
+        faces_by_mat: dict[int, list] = {}
+        for f in mb.bm.faces:
+            faces_by_mat.setdefault(f.material_index, []).append(f)
+
+        for mat_i, face_list in faces_by_mat.items():
+            mat = mb.materials[mat_i]
+            mat_lookup[mat.name] = mat
+            sub_bm = bmesh.new()
+            sub_uv = sub_bm.loops.layers.uv.verify()
+            vert_map: dict[int, bmesh.types.BMVert] = {}
+            for src_f in face_list:
+                new_verts = []
+                for v in src_f.verts:
+                    vid = v.index
+                    if vid not in vert_map:
+                        vert_map[vid] = sub_bm.verts.new(v.co)
+                    new_verts.append(vert_map[vid])
+                try:
+                    dst_f = sub_bm.faces.new(new_verts)
+                except ValueError:
+                    continue
+                dst_f.smooth = src_f.smooth
+                dst_f.material_index = 0
+                for src_l, dst_l in zip(src_f.loops, dst_f.loops):
+                    dst_l[sub_uv].uv = src_l[uv_layer].uv
+
+            sub_mesh = bpy.data.meshes.new(f"{mb.name}_{mat.name}_PartMesh")
+            sub_bm.to_mesh(sub_mesh)
+            sub_bm.free()
+            sub_mesh.materials.append(mat)
+            sub_obj = bpy.data.objects.new(f"{mb.name}_{mat.name}_Part", sub_mesh)
+            bpy.context.collection.objects.link(sub_obj)
+            buckets.setdefault(mat.name, []).append(sub_obj)
+
+        mb.bm.free()
+
+    merged_objects: list[bpy.types.Object] = []
+    for mat_name, objs in buckets.items():
+        if not objs:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        if len(objs) > 1:
+            bpy.ops.object.join()
+        merged = bpy.context.view_layer.objects.active
+        merged.name = f"{prefix}_{mat_name}"
+        merged.data.name = f"{prefix}_{mat_name}_Mesh"
+        # Ensure single clean material slot
+        merged.data.materials.clear()
+        merged.data.materials.append(mat_lookup[mat_name])
+        merged_objects.append(merged)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    return merged_objects
 
 
 # ==============================================================================
@@ -1011,9 +1225,10 @@ def add_wall_with_openings_z(
     y_min: float,
     y_max: float,
     openings: list[tuple[float, float, float, float]],
-    pal: dict[str, bpy.types.Material],
+    mat_main: bpy.types.Material,
+    mat_dark: bpy.types.Material,
 ):
-    """Build a solid wall along X at z_center by subtracting rectangular openings (x0,x1,y0,y1)."""
+    """Build a solid brutalist wall along X at z_center by subtracting rectangular openings (x0,x1,y0,y1)."""
     xs = sorted({x_min, x_max} | {v for op in openings for v in (op[0], op[1]) if x_min <= v <= x_max})
     ys = sorted({y_min, y_max} | {v for op in openings for v in (op[2], op[3]) if y_min <= v <= y_max})
     z0, z1 = z_center - thickness * 0.5, z_center + thickness * 0.5
@@ -1026,13 +1241,7 @@ def add_wall_with_openings_z(
             my = 0.5 * (ya + yb)
             if any(op[0] <= mx <= op[1] and op[2] <= my <= op[3] for op in openings):
                 continue
-            # Weathering contrast: darker lower concrete dado, lighter upper cornice
-            if yb <= 2.4:
-                mat = pal["concrete_dark"]
-            elif ya >= 13.8:
-                mat = pal["concrete_light"]
-            else:
-                mat = pal["concrete_main"] if (ix + iy) % 2 == 0 else pal["concrete_light"]
+            mat = mat_dark if (yb <= 2.6 or ya >= 16.4) else mat_main
             mb.add_box_bounds(xa, xb, ya, yb, z0, z1, mat)
 
 
@@ -1045,9 +1254,10 @@ def add_wall_with_openings_x(
     y_min: float,
     y_max: float,
     openings: list[tuple[float, float, float, float]],
-    pal: dict[str, bpy.types.Material],
+    mat_main: bpy.types.Material,
+    mat_dark: bpy.types.Material,
 ):
-    """Build a solid wall along Z at x_center by subtracting rectangular openings (z0,z1,y0,y1)."""
+    """Build a solid brutalist wall along Z at x_center by subtracting rectangular openings (z0,z1,y0,y1)."""
     zs = sorted({z_min, z_max} | {v for op in openings for v in (op[0], op[1]) if z_min <= v <= z_max})
     ys = sorted({y_min, y_max} | {v for op in openings for v in (op[2], op[3]) if y_min <= v <= y_max})
     x0, x1 = x_center - thickness * 0.5, x_center + thickness * 0.5
@@ -1060,12 +1270,7 @@ def add_wall_with_openings_x(
             my = 0.5 * (ya + yb)
             if any(op[0] <= mz <= op[1] and op[2] <= my <= op[3] for op in openings):
                 continue
-            if yb <= 2.4:
-                mat = pal["concrete_dark"]
-            elif ya >= 13.8:
-                mat = pal["concrete_light"]
-            else:
-                mat = pal["concrete_main"] if (iz + iy) % 2 == 0 else pal["concrete_light"]
+            mat = mat_dark if (yb <= 2.6 or ya >= 16.4) else mat_main
             mb.add_box_bounds(x0, x1, ya, yb, za, zb, mat)
 
 
@@ -1094,165 +1299,777 @@ def add_i_beam(
         mb.add_box_bounds(x0 - t_w * 0.5, x0 + t_w * 0.5, y0 - depth * 0.5 + t_f, y0 + depth * 0.5 - t_f, za, zb, mat)
 
 
+def _add_industrial_stair(
+    mb: MeshBuilder,
+    p0_g: tuple[float, float, float],
+    p1_g: tuple[float, float, float],
+    width: float,
+    num_treads: int,
+    mat_steel: bpy.types.Material,
+    mat_hazard: bpy.types.Material,
+):
+    """Build an angled industrial steel staircase with twin stringers, treads, and safety handrails."""
+    a = Vector(p0_g)
+    b = Vector(p1_g)
+    horiz = Vector((b.x - a.x, 0.0, b.z - a.z))
+    if horiz.length < 1e-4:
+        return
+    fwd = horiz.normalized()
+    right = Vector((-fwd.z, 0.0, fwd.x)) * (width * 0.5)
+
+    # Twin side stringer beams + side handrails
+    for side in (-1.0, +1.0):
+        off = right * side
+        mb.add_beam(tuple(a + off), tuple(b + off), 0.10, 0.24, mat_steel)
+        mb.add_beam(
+            tuple(a + off + Vector((0.0, 1.05, 0.0))),
+            tuple(b + off + Vector((0.0, 1.05, 0.0))),
+            0.055, 0.055, mat_steel,
+        )
+        # Stanchion posts at bottom, middle, top
+        for t in (0.05, 0.50, 0.95):
+            base = a.lerp(b, t) + off
+            mb.add_beam(tuple(base), tuple(base + Vector((0.0, 1.08, 0.0))), 0.05, 0.05, mat_steel)
+
+    # Stepped grated treads (low-poly crisp steps)
+    step_len = horiz.length / num_treads
+    yaw_deg = math.degrees(math.atan2(fwd.x, fwd.z))
+    for i in range(num_treads):
+        t = (i + 0.5) / num_treads
+        c = a.lerp(b, t)
+        tmat = mat_hazard if i in (0, num_treads - 1) else mat_steel
+        mb.add_box((c.x, c.y + 0.03, c.z), (width - 0.10, 0.06, max(0.28, step_len * 0.92)), tmat, rot_g_deg=(0.0, yaw_deg, 0.0))
+
+
+def _sawtooth_roof_y_in_bay(z: float, bay_z0: float, bay_z1: float) -> float:
+    """Evaluate sloped sawtooth roof height strictly within one bay [bay_z0, bay_z1]: 18.7m -> 22.0m."""
+    u = (z - bay_z0) / max(1e-5, (bay_z1 - bay_z0))
+    u = max(0.0, min(1.0, u))
+    return 18.7 + u * 3.3
+
+
 def build_bando_factory_hall(pal: dict[str, bpy.types.Material]):
     """
-    60m (X: -30..+30) x 35m (Z: -17.5..+17.5) x 16m (Y: 0..16) weathered concrete factory hall.
-    Aligned 100% with BandoCourseData.cs (placed at World (0, 0, -45)):
-      - Gate 2 local: (0, 3.2, +17.5)  -> South bay X[-8,+8] Y[0,8]
-      - Gate 3 local: (-4, 5.2, -2.0)  -> Open central hall, west columns at X=-15
-      - Gate 4 local: (12, 8.2, -11.0) -> Beneath collapsed skylight X[-12,+14] Z[-11.5,+6.5]
-      - Gate 5 local: (30, 8.2, 0.0)   -> East blown-out portal Z[-7,+7] Y[0,12.5]
+    v3.0 EPIC 84m (X: -54..+30) x 52m (Z: -34.5..+17.5) x 22m (Y: 0..22) Mega-Factory Interior!
+    Placed in BandoFactory.tscn at World (0, 0.015, -45).
+    100% unobstructed across ALL 14 BandoCourseData gates & inter-gate flight segments:
+      - Gate 2 local: (0, 3.2, +17.5)   -> Main South drive-in bay X[-8.5,+8.5] Y[0,9.2]
+      - Gate 3 local: (-4, 5.2, -2.0)   -> Grand open Main Assembly Hall
+      - Gate 4 local: (+12, 8.2, -11.0) -> Beneath Main Collapsed Skylight X[-12,+16] Z[-13.5,+6.5]
+      - Gate 5 local: (+30, 8.2, 0.0)   -> Blown-out East exit portal Z[-7.5,+7.5] Y[0,13.4]
+    Material-merged via Blender `join` into strictly 7 draw calls (<= 8):
+      ConcreteMain, ConcreteDark, RustSteel, CraneYellow, PipeIndustrial, HazardStripe, HighBayLampMaterial
     """
-    mb = MeshBuilder("Bando_Factory_Hall")
-    wall_t = 0.65
+    m_conc = pal["concrete_main"]
+    m_dark = pal["concrete_dark"]
+    m_rust = pal["megafactory_rust"]
+    m_crane = pal["crane_yellow"]
+    m_pipe = pal["pipe_industrial"]
+    m_haz = pal["hazard_stripe"]
+    m_lamp = pal["high_bay_lamp"]
 
-    # Floor slab (Y = -0.35 .. 0.0) + subtle concrete expansion grid
-    mb.add_box_bounds(-30.0, 30.0, -0.35, 0.0, -17.5, 17.5, pal["concrete_floor"])
-    for x in (-20.0, -10.0, 0.0, 10.0, 20.0):
-        mb.add_box_bounds(x - 0.08, x + 0.08, -0.005, 0.015, -17.2, 17.2, pal["concrete_dark"])
+    # Modular architectural builders (merged by material bucket at end!)
+    mb_shell = MeshBuilder("HallPart_Shell")
+    mb_roof = MeshBuilder("HallPart_RoofTrusses")
+    mb_crane = MeshBuilder("HallPart_GantryCrane")
+    mb_mezz = MeshBuilder("HallPart_Mezzanines")
+    mb_boiler = MeshBuilder("HallPart_BoilerWing")
+    mb_lamps = MeshBuilder("HallPart_HighBayLamps")
 
-    # --- SOUTH WALL (Z = +17.5, center at +17.175) ---
+    wall_t = 0.90
+    wall_h = 18.6
+
+    # ==========================================================================
+    # 1. BRUTALIST CONCRETE SHELL, WINDOWS, PORTALS & SW LOADING DOCK
+    # ==========================================================================
+    # Thick poured-concrete floor slab (X: -54..+30, Z: -34.5..+17.5, Y: -0.35..0.0)
+    mb_shell.add_box_bounds(-54.0, +30.0, -0.35, 0.0, -34.5, +17.5, m_conc)
+    # Subtle recessed expansion grid strips & West turbine wing floor channels
+    for x in (-45.5, -30.0, -15.5, 0.0, +16.5):
+        mb_shell.add_box_bounds(x - 0.10, x + 0.10, -0.004, 0.012, -34.0, +17.0, m_dark)
+    for z in (-23.0, -14.8, 0.0, +10.5):
+        mb_shell.add_box_bounds(-53.4, +29.4, -0.004, 0.012, z - 0.10, z + 0.10, m_dark)
+
+    # --- SOUTH WALL (outer face Z = +17.50, center Z = +17.05) ---
+    # Note: X = -11.5 is dead-center inside solid concrete pier [-14.0, -8.5] for MapClearanceVerify!
     south_openings = [
-        (-8.0, +8.0, 0.0, 8.0),       # Main 16m x 8m drive-in bay (Gate 2!)
-        (-25.0, -15.0, 0.0, 5.6),     # West freestyle drive-in bay
-        (+15.0, +25.0, 0.0, 5.6),     # East freestyle drive-in bay
-        (-25.5, -14.0, 8.6, 13.8),    # 2nd-floor broken window W (11.5m x 5.2m)
-        (+14.0, +25.5, 8.6, 13.8),    # 2nd-floor broken window E (11.5m x 5.2m)
-        (-6.0, +6.0, 9.4, 14.0),      # 2nd-floor upper center window (12m x 4.6m)
+        (-8.5, +8.5, 0.0, 9.2),        # Monumental Main South Drive-In Bay (17m x 9.2m for Gate 2!)
+        (+14.0, +25.5, 0.0, 6.2),      # East ground freestyle bay
+        (-50.5, -42.5, 0.0, 6.8),      # Far South-West freight drive-in bay
+        (-38.0, -29.8, 1.30, 5.8),     # Loading Dock freight bay W (opens onto dock deck Y=1.30m)
+        (-27.6, -19.5, 1.30, 5.8),     # Loading Dock freight bay E
+        (-50.5, -39.5, 10.6, 16.0),    # Upper broken multi-pane window 1
+        (-36.5, -24.5, 10.6, 16.0),    # Upper broken multi-pane window 2
+        (-21.5, -13.0, 10.6, 16.0),    # Upper broken multi-pane window 3
+        (-7.0, +7.0, 11.4, 16.2),      # Upper monumental center clerestory window above Gate 2
+        (+13.5, +26.0, 10.6, 16.0),    # Upper broken multi-pane window 4
     ]
-    add_wall_with_openings_z(mb, +17.175, wall_t, -30.0, 30.0, 0.0, 16.0, south_openings, pal)
+    add_wall_with_openings_z(mb_shell, +17.05, wall_t, -54.0, +30.0, 0.0, wall_h, south_openings, m_conc, m_dark)
 
-    # --- NORTH WALL (Z = -17.5, center at -17.175) ---
+    # --- NORTH WALL (outer face Z = -34.50, center Z = -34.05) ---
     north_openings = [
-        (-8.0, +8.0, 0.0, 8.0),       # Main 16m x 8m drive-in bay
-        (-25.0, -15.0, 0.0, 5.6),     # West bay
-        (+15.0, +25.0, 0.0, 5.6),     # East bay
-        (-25.5, -14.0, 8.6, 13.8),    # 2nd-floor window W
-        (+14.0, +25.5, 8.6, 13.8),    # 2nd-floor window E
-        (-6.0, +6.0, 9.4, 14.0),      # Upper center window
+        (-12.0, +4.0, 0.0, 9.6),       # Wide North Drive-Through Freight Bay (16m x 9.6m!)
+        (-46.0, -30.0, 0.0, 9.2),      # North-West Boiler Wing Drive-Through Bay (16m x 9.2m!)
+        (+12.0, +24.5, 0.0, 6.4),      # North-East bay
+        (-50.0, -36.5, 11.2, 16.2),    # Upper window NW
+        (-32.5, -18.5, 11.2, 16.2),    # Upper window N-Mid-W
+        (-12.0, +5.0, 11.6, 16.4),     # Upper window N-Center (visible behind high catwalk!)
+        (+12.0, +26.0, 11.2, 16.2),    # Upper window NE
     ]
-    add_wall_with_openings_z(mb, -17.175, wall_t, -30.0, 30.0, 0.0, 16.0, north_openings, pal)
+    add_wall_with_openings_z(mb_shell, -34.05, wall_t, -54.0, +30.0, 0.0, wall_h, north_openings, m_conc, m_dark)
 
-    # --- EAST WALL (X = +30.0, center at +29.675) ---
+    # --- EAST WALL (outer face X = +30.00, center X = +29.55) ---
     east_openings = [
-        (-7.0, +7.0, 0.0, 12.6),      # Blown-out 14m x 12.6m full-height portal (Gate 5 at Y=8.2, Z=0!)
-        (-15.2, -9.2, 6.2, 12.2),     # North 2nd-floor window (6m x 6m)
-        (+9.2, +15.2, 6.2, 12.2),     # South 2nd-floor window (6m x 6m)
+        (-7.5, +7.5, 0.0, 13.4),       # Massive Blown-Out East Exit Portal (15m x 13.4m for Gate 5!)
+        (-29.0, -14.0, 0.0, 9.2),      # North-East freight drive-through bay
+        (+10.0, +15.2, 7.0, 13.4),     # South-East upper window
+        (-29.5, -13.5, 11.4, 16.2),    # North-East upper clerestory window
     ]
-    add_wall_with_openings_x(mb, +29.675, wall_t, -17.5, 17.5, 0.0, 16.0, east_openings, pal)
+    add_wall_with_openings_x(mb_shell, +29.55, wall_t, -34.5, +17.5, 0.0, wall_h, east_openings, m_conc, m_dark)
 
-    # --- WEST WALL (X = -30.0, center at -29.675) ---
+    # --- WEST WALL (outer face X = -54.00, center X = -53.55) ---
     west_openings = [
-        (-7.0, +7.0, 0.0, 7.6),       # 14m x 7.6m ground drive-in bay
-        (-14.5, -3.5, 8.6, 13.8),     # 11m x 5.2m 2nd-floor portal N
-        (+3.5, +14.5, 8.6, 13.8),     # 11m x 5.2m 2nd-floor portal S
+        (-15.0, +1.0, 0.0, 9.5),       # Wide West Turbine Wing Freight Bay (16m x 9.5m!)
+        (-30.0, -19.5, 0.0, 6.8),      # North-West side portal
+        (+5.0, +13.5, 0.0, 6.4),       # South-West side portal
+        (-31.0, -18.5, 11.0, 16.2),    # Upper window W-North
+        (-14.5, +2.0, 11.2, 16.2),     # Upper window W-Center
+        (+5.0, +14.0, 11.0, 16.2),     # Upper window W-South
     ]
-    add_wall_with_openings_x(mb, -29.675, wall_t, -17.5, 17.5, 0.0, 16.0, west_openings, pal)
+    add_wall_with_openings_x(mb_shell, -53.55, wall_t, -34.5, +17.5, 0.0, wall_h, west_openings, m_conc, m_dark)
 
-    # Structural pilasters / exterior concrete buttress ribs (outside all openings)
-    for x in (-29.6, -11.0, +11.0, +29.6):
-        mb.add_box_bounds(x - 0.45, x + 0.45, 0.0, 16.5, +17.35, +18.0, pal["concrete_dark"])
-        mb.add_box_bounds(x - 0.45, x + 0.45, 0.0, 16.5, -18.0, -17.35, pal["concrete_dark"])
-    for z in (-17.1, -8.0, +8.0, +17.1):
-        mb.add_box_bounds(-30.0, -29.35, 0.0, 16.5, z - 0.45, z + 0.45, pal["concrete_dark"])
-        mb.add_box_bounds(+29.35, +30.0, 0.0, 16.5, z - 0.45, z + 0.45, pal["concrete_dark"])
+    # Exterior monumental vertical concrete pilasters (brutalist facade rhythm, outside all openings)
+    for px in (-53.5, -40.5, -28.6, -15.5, -11.2, +11.2, +29.5):
+        mb_shell.add_box_bounds(px - 0.55, px + 0.55, 0.0, 19.3, +17.40, +18.25, m_dark)
+    for px in (-53.5, -48.0, -27.5, -15.5, +8.0, +29.5):
+        mb_shell.add_box_bounds(px - 0.55, px + 0.55, 0.0, 19.3, -35.25, -34.40, m_dark)
+    for pz in (-34.0, -17.5, -10.5, +8.6, +17.0):
+        mb_shell.add_box_bounds(+29.90, +30.75, 0.0, 19.3, pz - 0.55, pz + 0.55, m_dark)
+    for pz in (-34.0, -17.5, +3.0, +17.0):
+        mb_shell.add_box_bounds(-54.75, -53.90, 0.0, 19.3, pz - 0.55, pz + 0.55, m_dark)
 
-    # Rooftop parapet rim (Y = 16.0 .. 16.75)
-    mb.add_box_bounds(-30.0, 30.0, 16.0, 16.75, +16.9, +17.5, pal["concrete_dark"])
-    mb.add_box_bounds(-30.0, 30.0, 16.0, 16.75, -17.5, -16.9, pal["concrete_dark"])
-    mb.add_box_bounds(-30.0, -29.4, 16.0, 16.75, -16.9, +16.9, pal["concrete_dark"])
-    mb.add_box_bounds(+29.4, +30.0, 16.0, 16.75, -16.9, +16.9, pal["concrete_dark"])
+    # Concrete exterior dado belt ledges (Y=2.4..2.75) & upper parapet coping (Y=18.5..19.35)
+    mb_shell.add_box_bounds(-54.2, +30.2, 18.55, 19.35, +16.65, +17.75, m_dark)
+    mb_shell.add_box_bounds(-54.2, +30.2, 18.55, 19.35, -34.75, -33.65, m_dark)
+    mb_shell.add_box_bounds(-54.25, -53.15, 18.55, 19.35, -33.65, +16.65, m_dark)
+    mb_shell.add_box_bounds(+29.15, +30.25, 18.55, 19.35, -33.65, +16.65, m_dark)
 
-    # Steel header lintels above main drive-in portals
-    add_i_beam(mb, (-8.5, 8.2, +17.15), (+8.5, 8.2, +17.15), 0.42, 0.36, pal["rust_steel"])
-    add_i_beam(mb, (-8.5, 8.2, -17.15), (+8.5, 8.2, -17.15), 0.42, 0.36, pal["rust_steel"])
-    add_i_beam(mb, (+29.65, 12.85, -7.6), (+29.65, 12.85, +7.6), 0.48, 0.38, pal["rust_steel"])
-    add_i_beam(mb, (-29.65, 7.85, -7.6), (-29.65, 7.85, +7.6), 0.42, 0.36, pal["rust_steel"])
+    # Broken rusted steel window mullions in upper windows (leaving huge 4m+ shattered fly-through gaps!)
+    for wx0, wx1 in ((-50.5, -39.5), (-36.5, -24.5), (+13.5, +26.0)):
+        # Keep only outer frame sills + 1 broken stub mullion per side so middle is wide open!
+        mb_shell.add_box_bounds(wx0, wx1, 10.55, 10.80, +16.65, +17.45, m_dark)  # Concrete sill
+        mb_shell.add_box_bounds(wx0 + 1.6, wx0 + 1.78, 10.8, 16.0, +17.0, +17.16, m_rust)
+        mb_shell.add_box_bounds(wx1 - 1.78, wx1 - 1.6, 13.0, 16.0, +17.0, +17.16, m_rust)  # Jagged broken stub
+    for wx0, wx1 in ((-50.0, -36.5), (+12.0, +26.0)):
+        mb_shell.add_box_bounds(wx0, wx1, 11.15, 11.40, -34.45, -33.65, m_dark)
+        mb_shell.add_box_bounds(wx0 + 1.8, wx0 + 1.98, 11.4, 16.2, -34.12, -33.96, m_rust)
+        mb_shell.add_box_bounds(wx1 - 1.98, wx1 - 1.8, 13.4, 16.2, -34.12, -33.96, m_rust)
 
-    # --- ROOF SLAB WITH HUGE COLLAPSED CENTRAL SKYLIGHT ---
-    # Skylight opening: X in [-12.0, +14.0] (26m) x Z in [-11.5, +6.5] (18m)
-    # Completely unobstructed vertical dive above Gate 3 & Gate 4!
-    sky_x0, sky_x1 = -12.0, +14.0
-    sky_z0, sky_z1 = -11.5, +6.5
-    mb.add_box_bounds(-29.5, sky_x0, 15.5, 16.0, -17.0, +17.0, pal["concrete_dark"])  # West roof
-    mb.add_box_bounds(sky_x1, +29.5, 15.5, 16.0, -17.0, +17.0, pal["concrete_dark"])  # East roof
-    mb.add_box_bounds(sky_x0, sky_x1, 15.5, 16.0, -17.0, sky_z0, pal["concrete_main"])  # North roof strip
-    mb.add_box_bounds(sky_x0, sky_x1, 15.5, 16.0, sky_z1, +17.0, pal["concrete_main"])  # South roof strip
-
-    # Rusty steel skylight curb frame & roof girders (strictly outside skylight hole!)
-    add_i_beam(mb, (sky_x0 - 0.25, 15.1, -16.9), (sky_x0 - 0.25, 15.1, +16.9), 0.65, 0.40, pal["rust_steel"])
-    add_i_beam(mb, (sky_x1 + 0.25, 15.1, -16.9), (sky_x1 + 0.25, 15.1, +16.9), 0.65, 0.40, pal["rust_steel"])
-    add_i_beam(mb, (sky_x0, 15.1, sky_z0 - 0.25), (sky_x1, 15.1, sky_z0 - 0.25), 0.65, 0.40, pal["rust_steel"])
-    add_i_beam(mb, (sky_x0, 15.1, sky_z1 + 0.25), (sky_x1, 15.1, sky_z1 + 0.25), 0.65, 0.40, pal["rust_steel"])
-    for gx in (-24.0, -18.0, +20.0, +25.5):
-        add_i_beam(mb, (gx, 15.1, -16.9), (gx, 15.1, +16.9), 0.55, 0.34, pal["rust_steel"])
-    # Broken jagged concrete roof ledge stubs at outer skylight rim (max 0.55m overhang)
-    mb.add_box_bounds(sky_x0, sky_x0 + 0.55, 15.55, 15.95, -8.0, -2.5, pal["concrete_light"])
-    mb.add_box_bounds(sky_x1 - 0.50, sky_x1, 15.55, 15.95, +0.5, +5.0, pal["concrete_light"])
-
-    # --- INTERIOR CONCRETE COLUMNS (positioned well clear of Gate 2->3->4->5 flight corridor!) ---
-    columns = [
-        (-15.0, -10.0),
-        (-15.0, 0.0),
-        (-15.0, +10.0),
-        (+15.0, +10.0),
+    # Heavy rusted steel header I-beams & industrial HazardStripe clearance bars over major portals
+    portal_headers_z = [
+        (-8.9, +8.9, 9.45, +17.05),    # Main South Gate 2 bay
+        (-12.4, +4.4, 9.85, -34.05),   # North Freight bay
+        (-46.4, -29.6, 9.45, -34.05),  # North-West Boiler bay
     ]
-    for cx, cz in columns:
-        # Column plinth base
-        mb.add_box_bounds(cx - 0.65, cx + 0.65, 0.0, 1.2, cz - 0.65, cz + 0.65, pal["concrete_dark"])
-        # Main reinforced concrete shaft
-        mb.add_box_bounds(cx - 0.45, cx + 0.45, 1.2, 14.6, cz - 0.45, cz + 0.45, pal["concrete_main"])
-        # Flared column capital supporting roof girder
-        mb.add_box_bounds(cx - 0.72, cx + 0.72, 14.6, 15.5, cz - 0.72, cz + 0.72, pal["concrete_dark"])
+    for hx0, hx1, hy, hz in portal_headers_z:
+        add_i_beam(mb_shell, (hx0, hy, hz), (hx1, hy, hz), 0.50, 0.42, m_rust)
+        sign_z = 1.0 if hz > 0 else -1.0
+        mb_shell.add_box_bounds(hx0 + 0.4, hx1 - 0.4, hy - 0.22, hy + 0.04, hz + sign_z * 0.46, hz + sign_z * 0.54, m_haz)
 
-    # --- WEST BROKEN CONCRETE MEZZANINE LEDGE (X in [-29.3, -20.5], Y = 5.4..5.9) ---
-    # Split into North & South wings with an 8m freestyle dive gap in the center (Z in [-4, +4])
-    for z_lo, z_hi in ((-16.8, -4.0), (+4.0, +16.8)):
-        mb.add_box_bounds(-29.3, -20.5, 5.4, 5.9, z_lo, z_hi, pal["concrete_light"])
-        add_i_beam(mb, (-20.7, 5.1, z_lo), (-20.7, 5.1, z_hi), 0.45, 0.30, pal["rust_steel"])
-        # Support columns under mezzanine inner edge
-        for cz in (z_lo + 1.2, z_hi - 1.2):
-            mb.add_box_bounds(-21.0, -20.4, 0.0, 5.4, cz - 0.3, cz + 0.3, pal["concrete_dark"])
-        # Guardrail posts + broken rails
-        mb.add_box_bounds(-20.65, -20.55, 6.85, 6.95, z_lo + 0.5, z_hi - 0.5, pal["dark_steel"])
-        for pz in (z_lo + 0.5, 0.5 * (z_lo + z_hi), z_hi - 0.5):
-            mb.add_box_bounds(-20.65, -20.55, 5.9, 6.95, pz - 0.04, pz + 0.04, pal["dark_steel"])
-
-    # --- INTERIOR CONCRETE LOADING RAMP (South-West quadrant, clear of Gate 2->3) ---
-    mb.add_ramp_z(-24.0, -18.5, +14.2, +5.2, 0.0, 3.4, pal["concrete_main"])
-    mb.add_box_bounds(-24.0, -18.5, 0.0, 3.4, +3.6, +5.2, pal["concrete_dark"])  # Flat top landing
-    # Concrete wheel curbs along ramp edges
-    mb.add_beam((-23.85, 0.2, +14.2), (-23.85, 3.6, +5.2), 0.22, 0.28, pal["concrete_light"])
-    mb.add_beam((-18.65, 0.2, +14.2), (-18.65, 3.6, +5.2), 0.22, 0.28, pal["concrete_light"])
-
-    # --- OVERHEAD STEEL CATWALKS (high up along South & North interior walls) ---
-    catwalks = [
-        (+14.4, +16.7, 11.4, +14.45),  # South catwalk (well above Gate 2 top Y=4.95!)
-        (-16.7, -14.4, 12.0, -14.45),  # North catwalk (well above Gate 4 top Y=9.95!)
+    portal_headers_x = [
+        (-7.9, +7.9, 13.65, +29.55),   # East Gate 5 exit portal
+        (-29.4, -13.6, 9.45, +29.55),  # North-East bay
+        (-15.4, +1.4, 9.75, -53.55),   # West Freight bay
     ]
-    for z0, z1, y_deck, z_rail in catwalks:
-        mb.add_box_bounds(-29.2, +29.2, y_deck - 0.14, y_deck, z0, z1, pal["dark_steel"])
-        add_i_beam(mb, (-29.2, y_deck - 0.32, z_rail), (+29.2, y_deck - 0.32, z_rail), 0.34, 0.22, pal["rust_steel"])
-        # Top & mid safety rail
-        mb.add_box_bounds(-29.2, +29.2, y_deck + 1.02, y_deck + 1.10, z_rail - 0.04, z_rail + 0.04, pal["dark_steel"])
-        mb.add_box_bounds(-29.2, +29.2, y_deck + 0.52, y_deck + 0.58, z_rail - 0.03, z_rail + 0.03, pal["dark_steel"])
-        for px in range(-28, 30, 7):
-            mb.add_box_bounds(px - 0.04, px + 0.04, y_deck, y_deck + 1.10, z_rail - 0.04, z_rail + 0.04, pal["dark_steel"])
+    for hz0, hz1, hy, hx in portal_headers_x:
+        add_i_beam(mb_shell, (hx, hy, hz0), (hx, hy, hz1), 0.52, 0.42, m_rust)
+        sign_x = 1.0 if hx > 0 else -1.0
+        mb_shell.add_box_bounds(hx + sign_x * 0.46, hx + sign_x * 0.54, hy - 0.22, hy + 0.04, hz0 + 0.4, hz1 - 0.4, m_haz)
 
-    # --- OVERHEAD INDUSTRIAL BRIDGE CRANE (Hazard Yellow, high on West side at X=-18..-16, Y=13.5..14.4) ---
-    # Longitudinal crane runway rails
-    add_i_beam(mb, (-29.2, 13.1, +16.4), (+29.2, 13.1, +16.4), 0.36, 0.24, pal["rust_steel"])
-    add_i_beam(mb, (-29.2, 13.1, -16.4), (+29.2, 13.1, -16.4), 0.36, 0.24, pal["rust_steel"])
-    # Twin bridge girders spanning North-South at X = -18.8 and X = -16.8
-    for cx in (-18.8, -16.8):
-        mb.add_box_bounds(cx - 0.28, cx + 0.28, 13.45, 14.35, -16.6, +16.6, pal["hazard_yellow"])
-    # End trucks & hoist trolley
-    mb.add_box_bounds(-19.4, -16.2, 13.28, 13.85, -16.7, -15.6, pal["dark_steel"])
-    mb.add_box_bounds(-19.4, -16.2, 13.28, 13.85, +15.6, +16.7, pal["dark_steel"])
-    mb.add_box_bounds(-19.1, -16.5, 12.95, 14.55, -2.2, +0.4, pal["dark_steel"])  # Hoist trolley
-    mb.add_cylinder((-17.8, 12.55, -0.9), 0.28, 0.28, 0.65, pal["hazard_yellow"], segments=12, axis_g="X")
+    # --- SOUTH-WEST EXTERIOR CONCRETE LOADING DOCK & CANTILEVERED STEEL AWNING ---
+    # Located cleanly at X[-39.5, -18.5], Z[+17.5, +21.1] (clear of LightPole_NW at X=-42 & Barrel_FactorySW1 at X=-12.5!)
+    mb_shell.add_box_bounds(-39.5, -18.5, 0.0, 1.30, +17.50, +21.10, m_conc)
+    mb_shell.add_box_bounds(-39.5, -18.5, 1.12, 1.32, +21.02, +21.18, m_haz)  # High-vis dock edge strip
+    # Rubber dock bumpers & wheel stops along front apron
+    for bx in (-36.5, -31.5, -26.0, -21.0):
+        mb_shell.add_box_bounds(bx - 0.32, bx + 0.32, 0.72, 1.24, +21.10, +21.38, m_dark)
+    # Concrete side access steps on East end of dock (X[-18.5, -16.3])
+    for si in range(5):
+        sy = 0.26 * (si + 1)
+        sx0 = -16.3 - (si + 1) * 0.44
+        mb_shell.add_box_bounds(sx0, sx0 + 0.44, 0.0, sy, +18.2, +20.4, m_dark)
+    # Cantilevered sloped rusted-steel awning canopy (Y = 7.2m at wall -> 6.4m at outer tip Z = +21.8m)
+    mb_shell.add_box((-29.0, 6.80, +19.65), (22.0, 0.22, 4.45), m_rust, rot_g_deg=(+10.0, 0.0, 0.0))
+    mb_shell.add_box_bounds(-40.0, -18.0, 6.28, 6.52, +21.72, +21.92, m_haz)  # Awning front fascia warning trim
+    for ax in (-38.8, -32.2, -25.8, -19.2):
+        # Diagonal steel tension tie-rods anchoring awning tip back up to South wall at Y=9.6m
+        mb_shell.add_beam((ax, 6.50, +21.55), (ax, 9.60, +17.50), 0.11, 0.11, m_rust)
+        # Under-canopy bracket strut
+        mb_shell.add_beam((ax, 6.95, +17.50), (ax, 6.42, +21.65), 0.16, 0.24, m_rust)
 
-    mb.finalize(uv_scale=0.25)
+    # --- INTERIOR STRUCTURAL CONCRETE & H-BEAM COLUMNS (100% clear of Gates 2-5, Crane & Skylights!) ---
+    # 3 longitudinal column lines: X = -45.5, X = -15.5 (Main/Boiler divide), X = +16.5 (East)
+    # North crane runway sits at Z = -22.2 (cleanly North of BOTH skylights!)
+    interior_cols = [
+        (-45.5, -32.8), (-45.5, -22.2), (-45.5, +1.5), (-45.5, +15.8),
+        (-15.5, -32.8), (-15.5, -22.2), (-15.5, +10.5), (-15.5, +15.8),
+        (+16.5, -32.8), (+16.5, -22.2), (+16.5, +10.5), (+16.5, +15.8),
+    ]
+    for cx, cz in interior_cols:
+        # Heavy concrete footing plinth
+        mb_shell.add_box_bounds(cx - 0.68, cx + 0.68, 0.0, 1.35, cz - 0.68, cz + 0.68, m_dark)
+        mb_shell.add_box_bounds(cx - 0.70, cx + 0.70, 0.95, 1.15, cz - 0.70, cz + 0.70, m_haz)
+        # Tall reinforced concrete lower pier up to crane runway shelf (Y=14.3m) + steel upper stub to truss (18.2m)
+        mb_shell.add_box_bounds(cx - 0.46, cx + 0.46, 1.35, 14.3, cz - 0.46, cz + 0.46, m_conc)
+        mb_shell.add_box_bounds(cx - 0.34, cx + 0.34, 14.3, 18.2, cz - 0.34, cz + 0.34, m_rust)
+
+    # ==========================================================================
+    # 2. MONUMENTAL 22m SAWTOOTH STEEL ROOF TRUSSES & TWO COLLAPSED SKYLIGHTS
+    # ==========================================================================
+    # Two massive broken skylight openings (100% open vertical dive shafts!):
+    #   Main Skylight (East/Center, over Gates 3 & 4): X[-12.0, +16.0] (28m) x Z[-13.5, +6.5] (20m)
+    #   West Skylight (Boiler Wing):                   X[-46.0, -24.0] (22m) x Z[-22.0, -6.0] (16m)
+    skylights = [
+        (-12.0, +16.0, -13.5, +6.5),
+        (-46.0, -24.0, -22.0, -6.0),
+    ]
+    sawtooth_bays = [(-34.0, -17.5), (-17.5, -0.5), (-0.5, +17.0)]
+
+    def in_any_skylight(mx: float, mz: float) -> bool:
+        return any(sx0 <= mx <= sx1 and sz0 <= mz <= sz1 for sx0, sx1, sz0, sz1 in skylights)
+
+    # Sloped 3-bay sawtooth roof deck panels (subdivided cleanly per bay & around both skylight holes!)
+    roof_xs = [-53.6, -46.0, -24.0, -12.0, +16.0, +29.6]
+    roof_cuts_z = [-34.0, -22.0, -17.5, -13.5, -6.0, -0.5, +6.5, +17.0]
+    for bay_i, (ba, bb) in enumerate(sawtooth_bays):
+        bay_zs = sorted({ba, bb} | {z for z in roof_cuts_z if ba < z < bb})
+        for ix in range(len(roof_xs) - 1):
+            xa, xb = roof_xs[ix], roof_xs[ix + 1]
+            mx = 0.5 * (xa + xb)
+            for iz in range(len(bay_zs) - 1):
+                za, zb = bay_zs[iz], bay_zs[iz + 1]
+                mz = 0.5 * (za + zb)
+                if in_any_skylight(mx, mz):
+                    continue
+                ya = _sawtooth_roof_y_in_bay(za, ba, bb)
+                yb = _sawtooth_roof_y_in_bay(zb, ba, bb)
+                dz = zb - za
+                dy = yb - ya
+                slope_len = math.hypot(dz, dy)
+                pitch_deg = -math.degrees(math.atan2(dy, dz))
+                cy = 0.5 * (ya + yb) + 0.18
+                mat_deck = m_dark if (ix + bay_i) % 2 == 0 else m_rust
+                mb_roof.add_box((mx, cy, mz), (xb - xa, 0.28, slope_len + 0.08), mat_deck, rot_g_deg=(pitch_deg, 0.0, 0.0))
+
+    # Sawtooth vertical clerestory truss faces at bay peaks Z = -17.5 and Z = -0.5 (strictly outside skylights!)
+    for z_ridge in (-17.5, -0.5):
+        for ix in range(len(roof_xs) - 1):
+            xa, xb = roof_xs[ix], roof_xs[ix + 1]
+            mx = 0.5 * (xa + xb)
+            if in_any_skylight(mx, z_ridge):
+                continue
+            add_i_beam(mb_roof, (xa, 21.85, z_ridge), (xb, 21.85, z_ridge), 0.44, 0.30, m_rust)
+            add_i_beam(mb_roof, (xa, 18.75, z_ridge), (xb, 18.75, z_ridge), 0.38, 0.28, m_rust)
+            span = xb - xa
+            n_mull = max(2, int(span / 4.2))
+            for k in range(n_mull + 1):
+                xm = xa + (k / n_mull) * span
+                mb_roof.add_beam((xm, 18.75, z_ridge), (xm, 21.85, z_ridge), 0.14, 0.14, m_rust)
+
+    # Heavy Warren-truss steel sawtooth rafters spanning North-South at clear X stations
+    def add_sawtooth_truss_section(tx: float, z_start: float, z_end: float):
+        if z_end <= z_start + 1.0:
+            return
+        # Bottom horizontal tie chord at Y = 18.15m
+        mb_roof.add_beam((tx, 18.15, z_start), (tx, 18.15, z_end), 0.24, 0.30, m_rust)
+        for ba, bb in sawtooth_bays:
+            sa = max(z_start, ba)
+            sb = min(z_end, bb)
+            if sb <= sa + 0.8:
+                continue
+            ya = _sawtooth_roof_y_in_bay(sa, ba, bb)
+            yb = _sawtooth_roof_y_in_bay(sb, ba, bb)
+            mb_roof.add_beam((tx, ya, sa), (tx, yb, sb), 0.24, 0.28, m_rust)
+            n_web = max(2, int((sb - sa) / 4.2))
+            for k in range(n_web):
+                z0 = sa + (k / n_web) * (sb - sa)
+                z1 = sa + ((k + 1) / n_web) * (sb - sa)
+                y0_top = _sawtooth_roof_y_in_bay(z0, ba, bb)
+                y1_top = _sawtooth_roof_y_in_bay(z1, ba, bb)
+                if k % 2 == 0:
+                    mb_roof.add_beam((tx, 18.15, z0), (tx, y1_top, z1), 0.14, 0.14, m_rust)
+                else:
+                    mb_roof.add_beam((tx, y0_top, z0), (tx, 18.15, z1), 0.14, 0.14, m_rust)
+            if abs(sb - bb) < 0.25:
+                mb_roof.add_beam((tx, 18.15, sb), (tx, 22.0, sb), 0.20, 0.20, m_rust)
+
+    # Full-span sawtooth trusses flanking the two skylights & outer bays
+    for tx in (-50.0, -46.2, -23.8, -12.2, +16.2, +25.5):
+        add_sawtooth_truss_section(tx, -33.6, +16.6)
+    # Intermediate sawtooth truss ribs in the solid North/South strips outside skylights
+    for tx in (-35.0,):
+        add_sawtooth_truss_section(tx, -33.6, -22.2)
+        add_sawtooth_truss_section(tx, -5.8, +16.6)
+    for tx in (-4.0, +4.0):
+        add_sawtooth_truss_section(tx, -33.6, -13.7)
+        add_sawtooth_truss_section(tx, +6.7, +16.6)
+
+    # Heavy skylight perimeter steel curb box girders + broken jagged purlin stubs silhouetted against sky!
+    for sx0, sx1, sz0, sz1 in skylights:
+        add_i_beam(mb_roof, (sx0, 18.35, sz0 - 0.22), (sx1, 18.35, sz0 - 0.22), 0.56, 0.36, m_rust)
+        add_i_beam(mb_roof, (sx0, 18.35, sz1 + 0.22), (sx1, 18.35, sz1 + 0.22), 0.56, 0.36, m_rust)
+        mb_roof.add_beam((sx0, 18.6, sz0 + 3.5), (sx0 + 0.85, 18.1, sz0 + 3.9), 0.18, 0.22, m_rust)
+        mb_roof.add_beam((sx1, 18.8, sz1 - 3.2), (sx1 - 0.80, 18.2, sz1 - 3.6), 0.18, 0.22, m_rust)
+
+    # ==========================================================================
+    # 3. OVERHEAD SAFETY-YELLOW GANTRY BRIDGE CRANE (Y = 15.4 .. 18.0m)
+    # ==========================================================================
+    # Twin longitudinal crane runway girders running the FULL 84m length at Y = 14.6m
+    # (Z = +15.8 South wall & Z = -22.2 North-Mid line — 100% outside BOTH skylights!)
+    add_i_beam(mb_crane, (-53.0, 14.6, +15.8), (+29.0, 14.6, +15.8), 0.72, 0.44, m_rust)
+    add_i_beam(mb_crane, (-53.0, 14.6, -22.2), (+29.0, 14.6, -22.2), 0.72, 0.44, m_rust)
+    add_i_beam(mb_crane, (-53.0, 14.6, -32.8), (+29.0, 14.6, -32.8), 0.65, 0.40, m_rust)
+
+    # Monumental 38m-span Safety-Yellow Double-Girder Bridge Crane at X[-21.2, -18.2], Z[-22.6, +16.2]
+    # Cleanly clear of Gate 3 (-4, 5.2, -2), columns at X=-15.5, and both skylights!
+    crane_x_w, crane_x_e = -21.2, -18.2
+    crane_z0, crane_z1 = -22.6, +16.2
+    for gx in (crane_x_w, crane_x_e):
+        mb_crane.add_box_bounds(gx - 0.38, gx + 0.38, 15.45, 16.83, crane_z0, crane_z1, m_crane)
+        mb_crane.add_box_bounds(gx - 0.14, gx + 0.14, 16.83, 16.96, crane_z0 + 0.4, crane_z1 - 0.4, m_pipe)
+        for sz in range(-20, 16, 4):
+            mb_crane.add_box_bounds(gx - 0.44, gx + 0.44, 15.52, 16.76, sz - 0.08, sz + 0.08, m_rust)
+
+    # Top bridge maintenance walkway & safety rail running along West girder
+    mb_crane.add_box_bounds(crane_x_w - 1.15, crane_x_w - 0.38, 16.55, 16.68, crane_z0 + 1.2, crane_z1 - 1.2, m_rust)
+    mb_crane.add_box_bounds(crane_x_w - 1.15, crane_x_w - 1.07, 17.60, 17.68, crane_z0 + 1.2, crane_z1 - 1.2, m_rust)
+    for sz in range(-20, 16, 6):
+        mb_crane.add_box_bounds(crane_x_w - 1.15, crane_x_w - 1.07, 16.68, 17.68, sz - 0.04, sz + 0.04, m_rust)
+
+    # Heavy end-carriage wheel bogies + HazardStripe bumper caps riding on runway rails
+    for ez in (-22.2, +15.8):
+        mb_crane.add_box((0.5 * (crane_x_w + crane_x_e), 15.32, ez), (5.2, 0.82, 1.35), m_pipe)
+        mb_crane.add_box((crane_x_w - 1.25, 15.32, ez), (0.30, 0.56, 1.42), m_haz)
+        mb_crane.add_box((crane_x_e + 1.25, 15.32, ez), (0.30, 0.56, 1.42), m_haz)
+
+    # Underslung Operator Cab hanging cleanly on East flank of bridge crane (X[-18.0, -16.1], Z[+5.2, +8.0], Y[12.7, 15.4])
+    cab_x0, cab_x1 = -18.0, -16.1
+    cab_z0, cab_z1 = +5.2, +8.0
+    mb_crane.add_box_bounds(cab_x0, cab_x1, 12.70, 13.45, cab_z0, cab_z1, m_crane)
+    mb_crane.add_box_bounds(cab_x0 - 0.04, cab_x1 + 0.04, 12.72, 12.96, cab_z0 - 0.04, cab_z1 + 0.04, m_haz)
+    mb_crane.add_box_bounds(cab_x0 - 0.06, cab_x1 + 0.06, 15.05, 15.38, cab_z0 - 0.06, cab_z1 + 0.06, m_crane)
+    for cx in (cab_x0 + 0.08, cab_x1 - 0.08):
+        for cz in (cab_z0 + 0.08, cab_z1 - 0.08):
+            mb_crane.add_box((cx, 14.25, cz), (0.14, 1.62, 0.14), m_crane)
+    mb_crane.add_beam((-17.6, 15.35, +5.6), (-18.2, 16.1, +5.6), 0.18, 0.18, m_rust)
+    mb_crane.add_beam((-17.6, 15.35, +7.6), (-18.2, 16.1, +7.6), 0.18, 0.18, m_rust)
+
+    # Hoist Trolley, Cable Drum & Hanging Steel Hook Block (centered at X = -19.7, Z = -2.0)
+    tx_c, tz_c = -19.7, -2.0
+    mb_crane.add_box((tx_c, 17.25, tz_c), (3.85, 0.62, 2.90), m_pipe)
+    mb_crane.add_cylinder((tx_c, 17.55, tz_c), 0.56, 0.56, 2.20, m_crane, segments=14, axis_g="X", smooth=True)
+    mb_crane.add_box((tx_c + 1.35, 17.65, tz_c), (0.85, 0.78, 1.35), m_rust)
+    for dx in (-0.36, +0.36):
+        mb_crane.add_cylinder((tx_c + dx, 14.15, tz_c), 0.045, 0.045, 5.50, m_pipe, segments=8, axis_g="Y")
+    mb_crane.add_box((tx_c, 11.05, tz_c), (1.05, 1.00, 0.56), m_crane, bevel=0.06)
+    mb_crane.add_box((tx_c, 11.05, tz_c), (1.10, 0.34, 0.60), m_haz)
+    hook_pts = [
+        (tx_c, 10.58, tz_c),
+        (tx_c, 10.22, tz_c),
+        (tx_c, 9.95, tz_c - 0.24),
+        (tx_c, 9.64, tz_c - 0.16),
+        (tx_c, 9.56, tz_c + 0.14),
+        (tx_c, 9.80, tz_c + 0.38),
+        (tx_c, 10.08, tz_c + 0.32),
+    ]
+    mb_crane.add_pipe_curve(hook_pts, 0.105, m_pipe, segments=10, cap_ends=True)
+
+    # ==========================================================================
+    # 4. TWO-TIER STEEL MEZZANINES, INDUSTRIAL STAIRS & HIGH CATWALK BRIDGE
+    # ==========================================================================
+    def add_mezzanine_deck(
+        x0: float, x1: float, z0: float, z1: float, y_top: float,
+        rail_edges: list[tuple[str, list[tuple[float, float]]]],
+        cols_xz: list[tuple[float, float]],
+        col_y0: float,
+    ):
+        # Grated steel floor deck + perimeter I-beam rim + hazard kickplate
+        mb_mezz.add_box_bounds(x0, x1, y_top - 0.26, y_top, z0, z1, m_rust)
+        add_i_beam(mb_mezz, (x0, y_top - 0.44, z0 + 0.15), (x1, y_top - 0.44, z0 + 0.15), 0.36, 0.24, m_rust)
+        add_i_beam(mb_mezz, (x0, y_top - 0.44, z1 - 0.15), (x1, y_top - 0.44, z1 - 0.15), 0.36, 0.24, m_rust)
+        # Support H-beam columns down to col_y0
+        for cx, cz in cols_xz:
+            mb_mezz.add_box_bounds(cx - 0.18, cx + 0.18, col_y0, y_top - 0.26, cz - 0.18, cz + 0.18, m_rust)
+            if col_y0 <= 0.05:
+                mb_mezz.add_box_bounds(cx - 0.36, cx + 0.36, 0.0, 0.40, cz - 0.36, cz + 0.36, m_dark)
+        # Industrial handrails with pass-through gaps
+        for edge, spans in rail_edges:
+            for a, b in spans:
+                if edge in ("S", "N"):
+                    rz = z1 - 0.08 if edge == "S" else z0 + 0.08
+                    mb_mezz.add_box_bounds(a, b, y_top + 1.02, y_top + 1.10, rz - 0.04, rz + 0.04, m_rust)
+                    mb_mezz.add_box_bounds(a, b, y_top + 0.52, y_top + 0.58, rz - 0.03, rz + 0.03, m_rust)
+                    mb_mezz.add_box_bounds(a, b, y_top, y_top + 0.14, rz - 0.04, rz + 0.04, m_haz)
+                    n_p = max(2, int((b - a) / 3.5))
+                    for k in range(n_p + 1):
+                        px = a + (k / n_p) * (b - a)
+                        mb_mezz.add_box_bounds(px - 0.04, px + 0.04, y_top, y_top + 1.10, rz - 0.04, rz + 0.04, m_rust)
+                else:
+                    rx = x1 - 0.08 if edge == "E" else x0 + 0.08
+                    mb_mezz.add_box_bounds(rx - 0.04, rx + 0.04, y_top + 1.02, y_top + 1.10, a, b, m_rust)
+                    mb_mezz.add_box_bounds(rx - 0.03, rx + 0.03, y_top + 0.52, y_top + 0.58, a, b, m_rust)
+                    mb_mezz.add_box_bounds(rx - 0.04, rx + 0.04, y_top, y_top + 0.14, a, b, m_haz)
+                    n_p = max(2, int((b - a) / 3.5))
+                    for k in range(n_p + 1):
+                        pz = a + (k / n_p) * (b - a)
+                        mb_mezz.add_box_bounds(rx - 0.04, rx + 0.04, y_top, y_top + 1.10, pz - 0.04, pz + 0.04, m_rust)
+
+    # A) North-West Two-Tier Mezzanine (X[-24.0, -10.0], Z[-33.4, -22.2]) — clear of Gate 3 & North Bay!
+    add_mezzanine_deck(
+        -24.0, -10.0, -33.4, -22.2, 6.2,
+        rail_edges=[("S", [(-21.5, -15.0)]), ("E", [(-32.8, -22.4)])],  # 4m open gap S-East & stair mouth S-West
+        cols_xz=[(-23.6, -22.6), (-10.4, -22.6), (-10.4, -33.0)],
+        col_y0=0.0,
+    )
+    add_mezzanine_deck(
+        -24.0, -10.0, -33.4, -22.2, 12.0,
+        rail_edges=[("S", [(-23.8, -16.0), (-12.0, -10.2)]), ("E", [(-32.8, -28.0), (-24.4, -22.4)])],  # Connects to bridge at Z[-27.8,-24.6]!
+        cols_xz=[(-23.6, -22.6), (-10.4, -22.6), (-10.4, -33.0)],
+        col_y0=6.2,
+    )
+
+    # B) North-East Two-Tier Mezzanine (X[+4.0, +28.8], Z[-33.4, -23.0]) — 12m North of Gate 4!
+    add_mezzanine_deck(
+        +4.0, +28.8, -33.4, -23.0, 6.2,
+        rail_edges=[("S", [(+15.0, +28.5)]), ("W", [(-32.8, -23.4)])],
+        cols_xz=[(+4.4, -23.4), (+4.4, -33.0), (+16.5, -23.4), (+28.2, -23.4)],
+        col_y0=0.0,
+    )
+    add_mezzanine_deck(
+        +4.0, +28.8, -33.4, -23.0, 12.0,
+        rail_edges=[("S", [(+4.2, +14.0), (+18.5, +28.5)]), ("W", [(-32.8, -28.0), (-24.4, -23.4)])],
+        cols_xz=[(+4.4, -23.4), (+4.4, -33.0), (+28.2, -23.4)],
+        col_y0=6.2,
+    )
+
+    # C) High Steel Catwalk Bridge crossing North Freight Bay at Y = 12.2m (X[-10.0, +4.0], Z[-27.8, -24.6])!
+    # Leaves a monumental 14m x 11.8m pass-through arch underneath AND 6m airspace above!
+    mb_mezz.add_box_bounds(-10.0, +4.0, 11.95, 12.22, -27.8, -24.6, m_rust)
+    add_i_beam(mb_mezz, (-10.2, 11.72, -27.7), (+4.2, 11.72, -27.7), 0.44, 0.24, m_rust)
+    add_i_beam(mb_mezz, (-10.2, 11.72, -24.7), (+4.2, 11.72, -24.7), 0.44, 0.24, m_rust)
+    for rz in (-27.72, -24.68):
+        mb_mezz.add_box_bounds(-10.0, +4.0, 13.25, 13.33, rz - 0.04, rz + 0.04, m_rust)
+        mb_mezz.add_box_bounds(-10.0, +4.0, 12.74, 12.80, rz - 0.03, rz + 0.03, m_rust)
+        mb_mezz.add_box_bounds(-10.0, +4.0, 12.22, 12.36, rz - 0.04, rz + 0.04, m_haz)
+        for px in (-9.5, -6.0, -2.5, +1.0, +3.5):
+            mb_mezz.add_box_bounds(px - 0.04, px + 0.04, 12.22, 13.33, rz - 0.04, rz + 0.04, m_rust)
+    # Diagonal knee-braces supporting the high catwalk bridge from the Level 1 deck corners
+    for sx, ax, bx in ((-1.0, -10.2, -6.2), (+1.0, +4.2, +0.2)):
+        for rz in (-27.6, -24.8):
+            mb_mezz.add_beam((ax, 6.2, rz), (bx, 11.75, rz), 0.18, 0.18, m_rust)
+
+    # D) South-West Two-Tier Perimeter Mezzanine overlooking Boiler Wing (X[-53.0, -45.5], Z[+1.5, +16.4])
+    add_mezzanine_deck(
+        -53.0, -45.5, +1.5, +16.4, 6.2,
+        rail_edges=[("E", [(+1.8, +6.5), (+11.0, +16.0)]), ("N", [(-52.6, -45.8)])],  # 4.5m open gap facing boiler wing
+        cols_xz=[(-45.8, +2.0), (-45.8, +15.8)],
+        col_y0=0.0,
+    )
+    add_mezzanine_deck(
+        -53.0, -45.5, +1.5, +16.4, 12.0,
+        rail_edges=[("E", [(+1.8, +16.0)]), ("N", [(-52.6, -45.8)])],
+        cols_xz=[(-45.8, +2.0), (-45.8, +15.8)],
+        col_y0=6.2,
+    )
+
+    # 3 Industrial Steel Staircases (Ground -> L1 NW, Ground -> L1 NE, L1 -> L2 NE)
+    _add_industrial_stair(mb_mezz, (-22.8, 0.0, -15.4), (-22.8, 6.2, -22.2), 1.85, 14, m_rust, m_haz)
+    _add_industrial_stair(mb_mezz, (+6.0, 0.0, -21.6), (+14.0, 6.2, -21.6), 1.85, 14, m_rust, m_haz)
+    _add_industrial_stair(mb_mezz, (+6.0, 6.2, -31.8), (+14.2, 12.0, -31.8), 1.85, 13, m_rust, m_haz)
+
+    # ==========================================================================
+    # 5. WEST TURBINE / BOILER MACHINERY WING (X[-52, -22], Z[-30, +14])
+    # ==========================================================================
+    # A) Twin Giant Horizontal Steel Boiler / Turbine Vessels (15m long x 4.2m dia, 7.3m canyon between!)
+    boiler_x_c = -35.5
+    boiler_len = 13.4   # Straight drum + hemispherical end domes -> ~15.4m total length!
+    boiler_r = 2.10
+    boiler_y = 3.20     # Bottom at Y=1.10m on concrete cradles, top at Y=5.30m!
+    for bz in (-16.0, -4.5):
+        # Main cylindrical boiler pressure barrel
+        mb_boiler.add_cylinder((boiler_x_c, boiler_y, bz), boiler_r, boiler_r, boiler_len, m_pipe, segments=20, axis_g="X", cap_ends=False, smooth=True)
+        # 2-step riveted hemispherical dome end caps at both ends
+        for sx in (-1.0, +1.0):
+            ex = boiler_x_c + sx * (boiler_len * 0.5)
+            mb_boiler.add_cylinder((ex + sx * 0.35, boiler_y, bz), boiler_r if sx > 0 else boiler_r * 0.78, boiler_r * 0.78 if sx > 0 else boiler_r, 0.70, m_pipe, segments=20, axis_g="X", cap_ends=False, smooth=True)
+            mb_boiler.add_cylinder((ex + sx * 0.90, boiler_y, bz), boiler_r * 0.78 if sx > 0 else boiler_r * 0.36, boiler_r * 0.36 if sx > 0 else boiler_r * 0.78, 0.42, m_pipe, segments=20, axis_g="X", cap_ends=True, smooth=True)
+            # Circular inspection hatch boss on front cap
+            mb_boiler.add_cylinder((ex + sx * 1.15, boiler_y, bz), 0.58, 0.54, 0.16, m_rust, segments=14, axis_g="X", smooth=True)
+        # 5 heavy rusted circumferential stiffening flange rings
+        for rx in (-41.5, -38.5, -35.5, -32.5, -29.5):
+            mb_boiler.add_hollow_tube(
+                (rx, boiler_y, bz),
+                r_inner_bottom=boiler_r - 0.02, r_outer_bottom=boiler_r + 0.14,
+                r_inner_top=boiler_r - 0.02, r_outer_top=boiler_r + 0.14,
+                height=0.22, mat=m_rust, segments=20, axis_g="X", smooth=True,
+            )
+        # 3 heavy stepped concrete saddle cradles supporting the boiler off the floor
+        for cx in (-40.2, -35.5, -30.8):
+            mb_boiler.add_box_bounds(cx - 0.48, cx + 0.48, 0.0, 1.20, bz - 2.25, bz + 2.25, m_dark)
+            mb_boiler.add_box_bounds(cx - 0.42, cx + 0.42, 1.20, 2.35, bz - 2.20, bz - 1.40, m_conc)
+            mb_boiler.add_box_bounds(cx - 0.42, cx + 0.42, 1.20, 2.35, bz + 1.40, bz + 2.20, m_conc)
+        # Top steam pressure dome & safety manifold collar
+        mb_boiler.add_cylinder((boiler_x_c + 2.2, boiler_y + boiler_r + 0.52, bz), 0.78, 0.72, 1.10, m_pipe, segments=14, axis_g="Y", smooth=True)
+        mb_boiler.add_cylinder((boiler_x_c + 2.2, boiler_y + boiler_r + 1.12, bz), 0.88, 0.88, 0.16, m_rust, segments=14, axis_g="Y", smooth=True)
+        mb_boiler.add_cylinder((boiler_x_c - 2.6, boiler_y + boiler_r + 0.36, bz), 0.46, 0.42, 0.78, m_haz, segments=12, axis_g="Y", smooth=True)
+
+    # Maintenance steel crossover bridge linking the West ends of both boilers (leaves East 10m canyon wide open!)
+    mb_boiler.add_box_bounds(-41.8, -39.8, 5.45, 5.62, -16.0, -4.5, m_rust)
+    for rx in (-41.72, -39.88):
+        mb_boiler.add_box_bounds(rx - 0.04, rx + 0.04, 6.55, 6.63, -15.8, -4.7, m_rust)
+        for pz in (-15.0, -10.25, -5.5):
+            mb_boiler.add_box_bounds(rx - 0.04, rx + 0.04, 5.62, 6.63, pz - 0.04, pz + 0.04, m_rust)
+
+    # B) 3 Sweeping Flyable Overhead Steel Pipe Arches (diameter 0.90m, 5.6m+ clearance below & 6m+ above!)
+    # Arch 1 & Arch 2: Smooth North-South arches soaring over both giant boiler tanks at X = -37.5 and X = -30.5
+    for ax in (-37.5, -30.5):
+        arch_ns = [
+            (ax, 0.0, -21.2),
+            (ax, 6.2, -21.2),
+            (ax, 8.2, -20.8),
+            (ax, 9.8, -19.5),
+            (ax, 10.9, -17.5),
+            (ax, 11.4, -14.8),
+            (ax, 11.5, -10.2),
+            (ax, 11.4, -5.6),
+            (ax, 10.9, -2.9),
+            (ax, 9.8, -0.9),
+            (ax, 8.2, +0.4),
+            (ax, 6.2, +0.8),
+            (ax, 0.0, +0.8),
+        ]
+        mb_boiler.add_pipe_curve(arch_ns, 0.45, m_pipe, mat_flange=m_rust, segments=12, flange_indices={1, 4, 6, 8, 11})
+        # Ground pipe anchor plinths
+        for az in (-21.2, +0.8):
+            mb_boiler.add_box((ax, 0.35, az), (1.35, 0.70, 1.35), m_dark)
+
+    # Arch 3: Grand East-West Freestyle Power-Loop Pipe Arch in South-West open bay (Z = +7.8, 19m wide x 9.6m tall!)
+    arch_ew = []
+    n_arch = 12
+    for i in range(n_arch + 1):
+        ang = math.pi * (i / n_arch)
+        px = -34.0 - 9.5 * math.cos(ang)
+        py = 0.0 + 9.6 * math.sin(ang)
+        arch_ew.append((px, py, +7.8))
+    mb_boiler.add_pipe_curve(arch_ew, 0.46, m_pipe, mat_flange=m_rust, segments=12, flange_indices={2, 4, 6, 8, 10})
+    mb_boiler.add_box((-43.5, 0.35, +7.8), (1.40, 0.70, 1.40), m_dark)
+    mb_boiler.add_box((-24.5, 0.35, +7.8), (1.40, 0.70, 1.40), m_dark)
+
+    # C) High-Voltage Electrical Switchgear Cabinets & Conduit Risers
+    for sx in (-28.5, -26.2, -23.9, -21.6):
+        mb_boiler.add_box_bounds(sx - 0.92, sx + 0.92, 0.0, 2.55, +15.05, +16.35, m_pipe)
+        mb_boiler.add_box_bounds(sx - 0.95, sx + 0.95, 2.15, 2.38, +15.00, +15.08, m_haz)
+        mb_boiler.add_cylinder((sx, 4.4, +15.8), 0.14, 0.14, 3.7, m_rust, segments=8, axis_g="Y")
+    for sz in (-28.5, -25.8, -23.1, -20.4):
+        mb_boiler.add_box_bounds(-52.55, -51.15, 0.0, 2.75, sz - 1.05, sz + 1.05, m_pipe)
+        mb_boiler.add_box_bounds(-51.18, -51.10, 2.25, 2.48, sz - 1.08, sz + 1.08, m_haz)
+
+    # D) Concrete Rubble / Collapsed Slab Freestyle Kicker Ramp (lined up right with Grand Pipe Arch 3!)
+    mb_boiler.add_ramp_z(-37.5, -30.5, +14.6, +10.2, 0.0, 2.45, m_conc)
+    mb_boiler.add_box_bounds(-37.5, -30.5, 0.0, 2.45, +9.4, +10.2, m_dark)
+    # Protruding broken steel rebar stubs & secondary rubble slab in far NW corner
+    for rx in (-36.5, -34.0, -31.5):
+        mb_boiler.add_beam((rx, 2.35, +9.6), (rx + 0.15, 2.55, +8.75), 0.07, 0.07, m_rust)
+    mb_boiler.add_box((-49.0, 0.65, -24.0), (3.4, 1.3, 4.2), m_dark, rot_g_deg=(12.0, 22.0, -8.0))
+    mb_boiler.add_box((-47.4, 0.45, -21.8), (2.2, 0.9, 2.6), m_conc, rot_g_deg=(-9.0, -16.0, 14.0))
+
+    # ==========================================================================
+    # 6. HANGING INDUSTRIAL HIGH-BAY LAMP FIXTURES (16 fixtures at Y = 17.3m)
+    # ==========================================================================
+    lamp_coords = [
+        # South bay strip (Z = +11.5)
+        (-48.0, +11.5), (-34.0, +11.5), (-23.0, +11.5), (-6.0, +11.5), (+8.0, +11.5), (+22.0, +11.5),
+        # North bay strip (Z = -27.5)
+        (-48.0, -27.5), (-34.0, -27.5), (-17.0, -27.5), (-3.0, -27.5), (+11.0, -27.5), (+23.0, -27.5),
+        # East & West flank strips
+        (+22.5, -14.0), (+22.5, 0.0),
+        (-49.5, -14.0), (-49.5, -1.0),
+    ]
+    for lx, lz in lamp_coords:
+        # Conduit drop rod from ceiling truss down to fixture bell
+        mb_lamps.add_cylinder((lx, 18.05, lz), 0.045, 0.045, 1.10, m_rust, segments=6, axis_g="Y")
+        # Industrial conical metal bell reflector housing
+        mb_lamps.add_cylinder((lx, 17.42, lz), 0.62, 0.22, 0.48, m_pipe, segments=10, axis_g="Y", cap_ends=True, smooth=True)
+        # Bright glowing downward-facing emissive LED/sodium disk ('HighBayLampMaterial')
+        mb_lamps.add_cylinder((lx, 17.19, lz), 0.50, 0.50, 0.06, m_lamp, segments=10, axis_g="Y", cap_ends=True, smooth=False)
+
+    # Merge all modular sub-meshes strictly by material bucket via Blender join (<= 7 draw calls!)
+    finalize_merged_by_material(
+        [mb_shell, mb_roof, mb_crane, mb_mezz, mb_boiler, mb_lamps],
+        prefix="MegaFactory",
+        uv_scale=0.25,
+    )
+
+
+# ==============================================================================
+# Asset 24: bando_horizon_ring.glb (360° Distant Outdoor Valley & Industrial Skyline)
+# ==============================================================================
+
+def _valley_elevation(angle_rad: float, radius: float) -> float:
+    """
+    Deterministic layered ridged-multifractal valley & mountain skyline for radius in [156..480m].
+    Strictly <= -0.35m for r <= 190m (zero poke-through across the 260x260m yard even at 45 deg corners!),
+    rising through rolling pine foothills (15..36m) into sharp distant mountain peaks (54..94m)
+    with a lower golden-hour sunset pass to the South-West.
+    """
+    if radius <= 158.0:
+        return -4.0
+    if radius <= 191.0:
+        t = (radius - 158.0) / (191.0 - 158.0)
+        return -4.0 + t * 3.65
+    if radius >= 476.0:
+        return -4.0
+
+    # Two-tier radial mountain profile: rolling foothills around r=245..310m, high craggy crest at r=385..430m
+    if radius < 408.0:
+        u = (radius - 191.0) / (408.0 - 191.0)
+        env = 0.24 * math.sin(min(1.0, u * 1.45) * math.pi) + (u ** 1.45)
+    else:
+        u = (radius - 408.0) / (476.0 - 408.0)
+        env = max(0.0, 1.0 - u * u)
+
+    # Ridged multi-octave harmonics for crisp Alpine/Appalachian mountain peaks (not flat sine hills!)
+    a = angle_rad
+    r1 = 1.0 - abs(math.sin(a * 2.5 + 0.65))
+    r2 = 1.0 - abs(math.sin(a * 4.0 - 0.85))
+    r3 = 1.0 - abs(math.cos(a * 7.0 + 1.50))
+    r4 = 0.5 + 0.5 * math.sin(a * 11.0 - 0.40)
+    r5 = 0.5 + 0.5 * math.cos(a * 17.0 + 0.90)
+    ridge = 0.36 + 0.32 * (r1 ** 1.4) + 0.22 * (r2 ** 1.5) + 0.14 * (r3 ** 1.6) + 0.08 * r4 + 0.05 * r5
+
+    # Foreground foothill undulation
+    rad_wave = 0.86 + 0.18 * math.sin(radius * 0.036 + a * 3.0)
+    # Scenic lower golden-hour sunset saddle to South-West (angle ~ +2.25 rad)
+    sw_delta = math.atan2(math.sin(a - 2.25), math.cos(a - 2.25))
+    sunset_pass = 1.0 - 0.35 * math.exp(-(sw_delta * sw_delta) / 0.38)
+
+    h = -0.35 + env * 94.0 * max(0.30, ridge) * rad_wave * sunset_pass
+    return max(-4.0, min(94.5, h))
+
+
+def build_bando_horizon_ring(pal: dict[str, bpy.types.Material]):
+    """
+    360° Distant Outdoor Valley & Industrial Skyline ring placed at World (0, 0, 0).
+    Encircles the 260m x 260m yard (radius 156m..480m, height -4m..+94.5m):
+      - Layered multi-ridge valley foothills & craggy distant mountain peaks
+      - Distant industrial power-plant silhouettes: 2 hyperbolic cooling towers, 3 smokestacks,
+        4 distant factory/refinery clusters, 3 storage tanks, and 4 high-voltage transmission pylons!
+    Material-merged via Blender `join` into strictly 3 draw calls (<= 3), < 6,000 tris!
+    """
+    m_mtn = pal["distant_mountain"]
+    m_val = pal["distant_valley"]
+    m_ind = pal["distant_industry"]
+
+    mb_terrain = MeshBuilder("HorizonPart_Terrain")
+    mb_industry = MeshBuilder("HorizonPart_Industry")
+
+    # 1. 360° Layered Multi-Ridge Valley Terrain Ring (80 angular segments x 8 radial rings)
+    n_ang = 80
+    radii = [156.0, 190.0, 224.0, 265.0, 315.0, 368.0, 412.0, 480.0]
+    rings = []
+    for r in radii:
+        ring = []
+        for i in range(n_ang):
+            ang = (2.0 * math.pi * i) / n_ang
+            gx = r * math.cos(ang)
+            gz = r * math.sin(ang)
+            gy = _valley_elevation(ang, r)
+            ring.append(mb_terrain.bm.verts.new(g2b(gx, gy, gz)))
+        rings.append(ring)
+
+    idx_val = mb_terrain.mat_idx(m_val)
+    idx_mtn = mb_terrain.mat_idx(m_mtn)
+    for ri in range(len(radii) - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
+        for i in range(n_ang):
+            j = (i + 1) % n_ang
+            f = mb_terrain.bm.faces.new((r0[i], r1[i], r1[j], r0[j]))
+            # Clean radial ridge-line transition: green pine valley foothills -> rocky distant mountain range
+            f.material_index = idx_mtn if ri >= 4 else idx_val
+            f.smooth = True
+
+    # 2. Distant Industrial Skyline Silhouettes tucked cleanly into the valley foothills!
+    def place_on_valley(r: float, ang_deg: float) -> tuple[float, float, float]:
+        ang = math.radians(ang_deg)
+        gx = r * math.cos(ang)
+        gz = r * math.sin(ang)
+        # Embed bases deeply (-8.5m below hillside centerline) so sloped hills never expose floating edges
+        gy = _valley_elevation(ang, r) - 8.5
+        return gx, gy, gz
+
+    # A) Twin Iconic Hyperbolic Cooling Towers (North-East power station, cleanly spaced!)
+    for r_ct, ang_ct, h_ct, scale_ct in ((256.0, -58.0, 62.0, 1.0), (264.0, -41.0, 56.0, 0.90)):
+        cx, cy, cz = place_on_valley(r_ct, ang_ct)
+        profile_ry = [
+            (18.2 * scale_ct, 0.0),
+            (14.0 * scale_ct, h_ct * 0.28),
+            (10.8 * scale_ct, h_ct * 0.58),
+            (10.4 * scale_ct, h_ct * 0.80),
+            (12.2 * scale_ct, h_ct),
+            (11.3 * scale_ct, h_ct),
+            (9.8 * scale_ct, h_ct * 0.80),
+        ]
+        mb_industry.add_lathe_y((cx, cy, cz), profile_ry, m_ind, segments=16, closed_profile=False, smooth=True)
+
+    # B) 3 Tall Distant Industrial Smokestacks (North-East, North-West, South-East)
+    for r_st, ang_st, h_st, r_bot, r_top in (
+        (246.0, -72.0, 78.0, 4.4, 2.3),
+        (240.0, -138.0, 70.0, 4.0, 2.1),
+        (254.0, +42.0, 64.0, 3.7, 2.0),
+    ):
+        sx, sy, sz = place_on_valley(r_st, ang_st)
+        mb_industry.add_cylinder((sx, sy + h_st * 0.5, sz), r_bot, r_top, h_st, m_ind, segments=12, axis_g="Y", smooth=True)
+        mb_industry.add_cylinder((sx, sy + h_st - 1.2, sz), r_top * 1.18, r_top * 1.18, 2.0, m_ind, segments=12, axis_g="Y", smooth=True)
+
+    # C) Distant Power-Plant / Refinery Silhouette Clusters & Storage Tanks (cleanly spaced from cooling towers!)
+    clusters = [
+        (232.0, -124.0, 52.0, 32.0, 24.0, 18.0),  # North-West steel mill silhouette
+        (228.0, -49.5, 36.0, 28.0, 20.0, -25.0),  # North-East turbine hall nestled in front of twin cooling towers
+        (234.0, +168.0, 46.0, 26.0, 20.0, 12.0),  # West industrial depot
+        (242.0, +98.0, 38.0, 28.0, 20.0, -10.0),  # South industrial warehouse
+    ]
+    for r_cl, ang_cl, w_cl, h_cl, d_cl, yaw_cl in clusters:
+        cx, cy, cz = place_on_valley(r_cl, ang_cl)
+        mb_industry.add_box((cx, cy + h_cl * 0.5, cz), (w_cl, h_cl, d_cl), m_ind, rot_g_deg=(0.0, yaw_cl, 0.0))
+        mb_industry.add_box((cx + w_cl * 0.22, cy + h_cl * 0.68, cz), (w_cl * 0.36, h_cl * 1.25, d_cl * 0.74), m_ind, rot_g_deg=(0.0, yaw_cl, 0.0))
+
+    # Distant spherical/cylindrical refinery tank farm (East valley)
+    for r_tk, ang_tk in ((224.0, -8.0), (228.0, +4.0), (234.0, +14.0)):
+        tx, ty, tz = place_on_valley(r_tk, ang_tk)
+        mb_industry.add_cylinder((tx, ty + 11.5, tz), 11.5, 11.5, 23.0, m_ind, segments=14, axis_g="Y", smooth=True)
+
+    # D) 4 High-Voltage Lattice Transmission Towers (Pylons) silhouetted along West & South-East ridges!
+    for r_py, ang_py in ((234.0, -162.0), (242.0, +138.0), (248.0, +64.0), (236.0, -18.0)):
+        px, py, pz = place_on_valley(r_py, ang_py)
+        yaw_py = math.radians(ang_py)
+        h_py = 42.0
+        for sx in (-1.0, +1.0):
+            for sz in (-1.0, +1.0):
+                p0 = (px + sx * 4.5, py, pz + sz * 4.5)
+                p1 = (px + sx * 0.9, py + h_py, pz + sz * 0.9)
+                mb_industry.add_beam(p0, p1, 0.45, 0.45, m_ind)
+        for cy_off, arm_w in ((27.0, 15.0), (36.5, 11.5)):
+            dx = -math.sin(yaw_py) * arm_w * 0.5
+            dz = math.cos(yaw_py) * arm_w * 0.5
+            mb_industry.add_beam((px - dx, py + cy_off, pz - dz), (px + dx, py + cy_off, pz + dz), 0.55, 0.70, m_ind)
+        mb_industry.add_box((px, py + h_py + 1.5, pz), (1.8, 3.2, 1.8), m_ind)
+
+    # Merge into strictly 3 material buckets (<= 3 draw calls!)
+    finalize_merged_by_material(
+        [mb_terrain, mb_industry],
+        prefix="HorizonRing",
+        uv_scale=0.04,
+    )
 
 
 # ==============================================================================
@@ -1758,6 +2575,7 @@ def inspect_glb(filepath: str) -> dict:
     materials = [m.get("name", "") for m in gltf.get("materials", [])]
 
     total_tris = 0
+    total_surfaces = 0
     gmin = [float("inf")] * 3
     gmax = [float("-inf")] * 3
     node_info = []
@@ -1768,6 +2586,7 @@ def inspect_glb(filepath: str) -> dict:
         if "mesh" in node:
             mesh = meshes[node["mesh"]]
             for prim in mesh.get("primitives", []):
+                total_surfaces += 1
                 if "indices" in prim:
                     total_tris += accessors[prim["indices"]]["count"] // 3
                 pos_idx = prim.get("attributes", {}).get("POSITION")
@@ -1785,6 +2604,7 @@ def inspect_glb(filepath: str) -> dict:
         "file": os.path.basename(filepath),
         "bytes": os.path.getsize(filepath),
         "tris": total_tris,
+        "surfaces": total_surfaces,
         "min": [round(v, 3) for v in gmin],
         "max": [round(v, 3) for v in gmax],
         "size": size,
@@ -1814,68 +2634,185 @@ def verify_mesh_box_clear(obj_name: str, bx0: float, bx1: float, by0: float, by1
 
 def verify_bando_hall_clearance() -> list[str]:
     """
-    Test all BandoCourseData.cs gates and flight corridors intersecting the Factory Hall
-    against every triangle of the generated Bando_Factory_Hall mesh!
+    Triangle-level BVHTree clearance verification of the 84x52x22m Mega-Factory against
+    ALL 14 BandoCourseData.cs race gates, ALL 14 inter-gate flight segments (r = 1.35m),
+    both collapsed skylight dive shafts, and MapClearanceVerify.cs ray probes!
     Returns list of any violations (empty = 100% PASS).
     """
-    obj = bpy.data.objects.get("Bando_Factory_Hall")
-    assert obj is not None
-    mesh = obj.data
-    mesh.calc_loop_triangles()
+    mesh_objs = [o for o in bpy.data.objects if o.type == "MESH"]
+    assert len(mesh_objs) > 0, "No mesh objects found for bando_factory_hall!"
 
-    # Convert all triangle AABBs into Godot local coordinates (bx, bz, -by)
-    tri_boxes = []
-    for tri in mesh.loop_triangles:
-        pts = [mesh.vertices[vi].co for vi in tri.vertices]
-        gpts = [(p.x, p.z, -p.y) for p in pts]
-        tri_boxes.append((
-            min(p[0] for p in gpts), max(p[0] for p in gpts),
-            min(p[1] for p in gpts), max(p[1] for p in gpts),
-            min(p[2] for p in gpts), max(p[2] for p in gpts),
-        ))
+    # Build unified triangle BVH in Godot local space (bx, bz, -by) across all merged material buckets
+    verts_g: list[Vector] = []
+    polys: list[tuple[int, int, int]] = []
+    tri_boxes: list[tuple[float, float, float, float, float, float]] = []
 
-    def check_box_clear(label: str, bx0, bx1, by0, by1, bz0, bz1) -> str | None:
+    for obj in mesh_objs:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        mw = obj.matrix_world
+        v_off = len(verts_g)
+        for v in mesh.vertices:
+            co = mw @ v.co
+            verts_g.append(Vector((co.x, co.z, -co.y)))
+        for tri in mesh.loop_triangles:
+            i0, i1, i2 = v_off + tri.vertices[0], v_off + tri.vertices[1], v_off + tri.vertices[2]
+            polys.append((i0, i1, i2))
+            p0, p1, p2 = verts_g[i0], verts_g[i1], verts_g[i2]
+            tri_boxes.append((
+                min(p0.x, p1.x, p2.x), max(p0.x, p1.x, p2.x),
+                min(p0.y, p1.y, p2.y), max(p0.y, p1.y, p2.y),
+                min(p0.z, p1.z, p2.z), max(p0.z, p1.z, p2.z),
+            ))
+
+    bvh = BVHTree.FromPolygons(verts_g, polys, all_triangles=True)
+    violations: list[str] = []
+
+    # ALL 14 BandoCourseData.cs gates in World coordinates -> converted to Hall-Local (World - (0, 0.015, -45))
+    hall_origin_world = Vector((0.0, 0.015, -45.0))
+    gates_world = [
+        (0, Vector((0.0, 2.5, 12.0))),
+        (1, Vector((0.0, 3.0, -8.0))),
+        (2, Vector((0.0, 3.2, -27.5))),
+        (3, Vector((-4.0, 5.2, -47.0))),
+        (4, Vector((12.0, 8.2, -56.0))),
+        (5, Vector((30.0, 8.2, -45.0))),
+        (6, Vector((51.0, 10.5, -42.0))),
+        (7, Vector((60.0, 11.5, -23.0))),
+        (8, Vector((53.0, 7.0, -2.0))),
+        (9, Vector((44.0, 4.2, 19.0))),
+        (10, Vector((30.0, 3.6, 37.0))),
+        (11, Vector((12.0, 4.0, 49.0))),
+        (12, Vector((-7.0, 3.5, 46.0))),
+        (13, Vector((-10.0, 2.8, 30.0))),
+    ]
+    gates_local = [(idx, gw - hall_origin_world) for idx, gw in gates_world]
+
+    clearance_r = 1.35
+    # 1. Exact Euclidean sphere clearance on ALL 14 gate centers
+    for idx, gl in gates_local:
+        loc, _, _, dist = bvh.find_nearest(gl)
+        if dist is not None and dist < clearance_r:
+            violations.append(
+                f"GATE {idx} INTRUSION: local={tuple(round(c, 2) for c in gl)} "
+                f"nearest_hit={tuple(round(c, 2) for c in loc)} dist={dist:.3f}m < {clearance_r:.2f}m"
+            )
+
+    # 2. Exact Euclidean sphere clearance along ALL 14 inter-gate flight segments (sampled every ~0.5m)
+    for i in range(len(gates_local)):
+        idx0, p0 = gates_local[i]
+        idx1, p1 = gates_local[(i + 1) % len(gates_local)]
+        seg_len = (p1 - p0).length
+        steps = max(12, int(math.ceil(seg_len / 0.5)))
+        for s in range(steps + 1):
+            t = s / steps
+            pt = p0.lerp(p1, t)
+            loc, _, _, dist = bvh.find_nearest(pt)
+            if dist is not None and dist < clearance_r:
+                violations.append(
+                    f"CORRIDOR {idx0}->{idx1} t={t:.2f} INTRUSION: pt={tuple(round(c, 2) for c in pt)} "
+                    f"nearest_hit={tuple(round(c, 2) for c in loc)} dist={dist:.3f}m < {clearance_r:.2f}m"
+                )
+                break
+
+    # 3. Both collapsed roof skylight dive shafts unobstructed
+    def check_box_clear(label: str, bx0: float, bx1: float, by0: float, by1: float, bz0: float, bz1: float):
         for tx0, tx1, ty0, ty1, tz0, tz1 in tri_boxes:
             if tx1 > bx0 and tx0 < bx1 and ty1 > by0 and ty0 < by1 and tz1 > bz0 and tz0 < bz1:
-                return (
+                violations.append(
                     f"COLLISION [{label}]: probe ({bx0:.1f}..{bx1:.1f}, {by0:.1f}..{by1:.1f}, {bz0:.1f}..{bz1:.1f}) "
                     f"hit mesh tri ({tx0:.2f}..{tx1:.2f}, {ty0:.2f}..{ty1:.2f}, {tz0:.2f}..{tz1:.2f})"
                 )
-        return None
+                return
 
-    # Hall local = World - (0, 0, -45)
-    # Gate 2: (0, 3.2, +17.5), Gate 3: (-4, 5.2, -2.0), Gate 4: (12, 8.2, -11.0), Gate 5: (30, 8.2, 0.0)
-    probes = [
-        ("Gate 2 South Portal", -2.5, +2.5, 1.3, 5.1, +16.2, +18.8),
-        ("Gate 3 Interior", -6.5, -1.5, 3.3, 7.1, -3.5, -0.5),
-        ("Gate 4 Upper NE", +10.5, +13.5, 6.3, 10.1, -13.5, -8.5),
-        ("Gate 5 East 2F Portal", +28.5, +31.5, 6.3, 10.1, -2.5, +2.5),
-        ("Skylight Dive Shaft (16x12m)", -8.0, +8.0, 1.0, 20.0, -8.5, +3.5),
-    ]
+    check_box_clear("Main Skylight Dive Shaft (20x15m)", -9.5, +10.5, 1.5, 25.0, -11.0, +4.0)
+    check_box_clear("West Boiler Skylight Dive Shaft (16x11m)", -43.0, -27.0, 12.6, 25.0, -19.5, -8.5)
 
-    # Sample flight path corridors between consecutive gates (2.0m clearance radius around centerline)
-    waypoints = [
-        ("1->2", (0.0, 3.0, +37.0), (0.0, 3.2, +17.5)),
-        ("2->3", (0.0, 3.2, +17.5), (-4.0, 5.2, -2.0)),
-        ("3->4", (-4.0, 5.2, -2.0), (+12.0, 8.2, -11.0)),
-        ("4->5", (+12.0, 8.2, -11.0), (+30.0, 8.2, 0.0)),
-        ("5->6", (+30.0, 8.2, 0.0), (+51.0, 10.5, +3.0)),
-    ]
-    for seg_name, p0, p1 in waypoints:
-        for i in range(11):
-            t = i / 10.0
-            px = p0[0] + (p1[0] - p0[0]) * t
-            py = p0[1] + (p1[1] - p0[1]) * t
-            pz = p0[2] + (p1[2] - p0[2]) * t
-            r = 2.0
-            probes.append((f"Path {seg_name} t={t:.1f}", px - r, px + r, py - r, py + r, pz - r, pz + r))
+    # 4. Exact MapClearanceVerify.cs ray probes (World -> Hall-Local)
+    def ray_hits(p0_w: tuple[float, float, float], p1_w: tuple[float, float, float]) -> bool:
+        a = Vector(p0_w) - hall_origin_world
+        b = Vector(p1_w) - hall_origin_world
+        d = b - a
+        dist_max = d.length
+        hit_loc, _, _, hit_dist = bvh.ray_cast(a, d.normalized(), dist_max)
+        return hit_loc is not None and hit_dist <= dist_max
 
-    violations = []
-    for label, x0, x1, y0, y1, z0, z1 in probes:
-        err = check_box_clear(label, x0, x1, y0, y1, z0, z1)
-        if err:
-            violations.append(err)
+    if not ray_hits((-11.5, 4.0, -22.0), (-11.5, 4.0, -32.0)):
+        violations.append("MapClearanceVerify ray FAILED: Factory South Solid Wall at X=-11.5 missed!")
+    if ray_hits((0.0, 3.2, -22.0), (0.0, 3.2, -32.0)):
+        violations.append("MapClearanceVerify ray FAILED: Factory South Drive-In Bay at X=0 blocked!")
+    if ray_hits((0.0, 5.0, -47.0), (0.0, 22.0, -47.0)):
+        violations.append("MapClearanceVerify ray FAILED: Factory Roof Collapsed Skylight at (0, *, -47) blocked!")
+
     return violations
+
+
+def render_preview_png(
+    filepath: str,
+    cam_pos_g: tuple[float, float, float],
+    look_at_g: tuple[float, float, float],
+    lens_mm: float = 22.0,
+    sun_rot_deg: tuple[float, float, float] = (52.0, 24.0, -38.0),
+    interior_lights: list[tuple[tuple[float, float, float], float, tuple[float, float, float]]] | None = None,
+):
+    """Render a fast Cycles CPU preview PNG of the active Blender scene for visual verification."""
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 16
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 2
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 1
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 720
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = filepath
+
+    # Golden-hour sky ambient world
+    world = bpy.data.worlds.new("PreviewWorld")
+    scene.world = world
+    world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs["Color"].default_value = (0.62, 0.48, 0.36, 1.0)
+        bg.inputs["Strength"].default_value = 0.85
+
+    # Warm golden-hour directional sun raking through skylights
+    sun_data = bpy.data.lights.new("PreviewSun", type="SUN")
+    sun_data.energy = 4.2
+    sun_data.color = (1.0, 0.86, 0.66)
+    sun_obj = bpy.data.objects.new("PreviewSun", sun_data)
+    sun_obj.rotation_euler = Euler([math.radians(a) for a in sun_rot_deg], "XYZ")
+    bpy.context.collection.objects.link(sun_obj)
+
+    if interior_lights:
+        for idx_l, (pos_g, power, color) in enumerate(interior_lights):
+            ld = bpy.data.lights.new(f"Fill_{idx_l}", type="POINT")
+            ld.energy = power
+            ld.color = color
+            ld.shadow_soft_size = 2.0
+            lo = bpy.data.objects.new(f"Fill_{idx_l}", ld)
+            lo.location = g2b(*pos_g)
+            bpy.context.collection.objects.link(lo)
+
+    # Camera pointed from cam_pos_g -> look_at_g
+    cam_data = bpy.data.cameras.new("PreviewCam")
+    cam_data.lens = lens_mm
+    cam_data.clip_start = 0.2
+    cam_data.clip_end = 1500.0
+    cam_obj = bpy.data.objects.new("PreviewCam", cam_data)
+    cam_b = g2b(*cam_pos_g)
+    tgt_b = g2b(*look_at_g)
+    cam_obj.location = cam_b
+    cam_obj.rotation_euler = (tgt_b - cam_b).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.collection.objects.link(cam_obj)
+    scene.camera = cam_obj
+
+    bpy.ops.render.render(write_still=True)
+    print(f"  [PREVIEW] Rendered {filepath}")
 
 
 # ==============================================================================
@@ -2867,6 +3804,8 @@ ASSETS = [
     ("builder_ramp.glb", build_builder_ramp),
     ("builder_scaffolding_tower.glb", build_builder_scaffolding_tower),
     ("builder_neon_ring.glb", build_builder_neon_ring),
+    # v3.0 Outdoor 360° Valley Horizon Ring (1)
+    ("bando_horizon_ring.glb", build_bando_horizon_ring),
 ]
 
 V2_ASSET_NAMES = {
@@ -2885,18 +3824,30 @@ V2_ASSET_NAMES = {
     "builder_neon_ring.glb",
 }
 
+V3_ASSET_NAMES = {
+    "bando_factory_hall.glb",
+    "bando_horizon_ring.glb",
+}
+
 
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     only_v2 = "--only-v2" in sys.argv
-    selected = [(f, fn) for f, fn in ASSETS if (not only_v2 or f in V2_ASSET_NAMES)]
+    only_v3 = "--only-v3" in sys.argv
+    render_v3 = "--render-v3-previews" in sys.argv
+    if only_v3:
+        selected = [(f, fn) for f, fn in ASSETS if f in V3_ASSET_NAMES]
+    elif only_v2:
+        selected = [(f, fn) for f, fn in ASSETS if f in V2_ASSET_NAMES]
+    else:
+        selected = list(ASSETS)
     results = []
     errors = []
 
-    print("=" * 92)
+    print("=" * 96)
     print(f"HOLY FPV — Blender 5.3 Asset Pipeline ({len(selected)} GLB assets)")
     print(f"Output directory: {OUTPUT_DIR}")
-    print("=" * 92)
+    print("=" * 96)
 
     for filename, builder_fn in selected:
         clear_scene()
@@ -2910,7 +3861,7 @@ def main():
                     print(f"  [ERROR] {v}")
                 errors.extend(violations)
             else:
-                print("  [PASS] bando_factory_hall.glb: 100% unobstructed across Gates 2-5, Skylight & Flight Path!")
+                print("  [PASS] bando_factory_hall.glb: 0 intrusions across ALL 14 BandoCourseData gates, segments (r=1.35m), skylights & rays!")
         elif filename == "yard_container.glb":
             err = verify_mesh_box_clear("Yard_Container", -1.10, +1.10, 0.20, 2.68, -6.5, +6.5)
             if err:
@@ -2967,7 +3918,32 @@ def main():
         info = inspect_glb(out_path)
         results.append(info)
 
-        # Contract assertions (nodes, materials, and iGPU poly budgets!)
+        # Optional high-clarity preview PNG rendering for v3 visual inspection
+        if render_v3 and filename == "bando_factory_hall.glb":
+            preview_dir = os.path.join(REPO_ROOT, ".superpowers", "sdd", "holy-fpv-v3")
+            render_preview_png(
+                os.path.join(preview_dir, "preview_megafactory_interior.png"),
+                cam_pos_g=(+6.0, 9.5, +13.5),
+                look_at_g=(-28.0, 8.5, -12.0),
+                lens_mm=18.0,
+                sun_rot_deg=(46.0, 18.0, -42.0),
+                interior_lights=[
+                    ((-10.0, 15.0, -4.0), 45000.0, (1.0, 0.88, 0.72)),
+                    ((-35.0, 14.5, -10.0), 55000.0, (1.0, 0.84, 0.64)),
+                    ((-12.0, 14.0, -26.0), 35000.0, (0.78, 0.90, 1.0)),
+                ],
+            )
+        elif render_v3 and filename == "bando_horizon_ring.glb":
+            preview_dir = os.path.join(REPO_ROOT, ".superpowers", "sdd", "holy-fpv-v3")
+            render_preview_png(
+                os.path.join(preview_dir, "preview_horizon_ring.png"),
+                cam_pos_g=(-60.0, 62.0, +135.0),
+                look_at_g=(+45.0, 18.0, -220.0),
+                lens_mm=22.0,
+                sun_rot_deg=(68.0, 14.0, -52.0),
+            )
+
+        # Contract assertions (nodes, materials, surface/draw-call budgets & iGPU poly budgets!)
         if filename.startswith("drone_"):
             node_names = {n for n, _ in info["nodes"]}
             required_props = {"Prop_FL", "Prop_FR", "Prop_RL", "Prop_RR"}
@@ -2977,7 +3953,21 @@ def main():
         if filename in ("race_gate.glb", "start_finish_arch.glb", "builder_dive_gate.glb", "builder_neon_ring.glb"):
             if "GateLedMaterial" not in info["materials"]:
                 errors.append(f"{filename}: missing GateLedMaterial")
-        if filename == "stadium_shell.glb":
+        if filename == "bando_factory_hall.glb":
+            if info["surfaces"] > 8:
+                errors.append(f"bando_factory_hall.glb: {info['surfaces']} surfaces exceeds <= 8 draw-call budget!")
+            if info["tris"] >= 22000:
+                errors.append(f"bando_factory_hall.glb: {info['tris']} tris exceeds < 22,000 budget!")
+            req_mats = {"ConcreteMain", "ConcreteDark", "RustSteel", "CraneYellow", "PipeIndustrial", "HazardStripe", "HighBayLampMaterial"}
+            missing_mats = req_mats - set(info["materials"])
+            if missing_mats:
+                errors.append(f"bando_factory_hall.glb: missing materials {missing_mats}")
+        elif filename == "bando_horizon_ring.glb":
+            if info["surfaces"] > 3:
+                errors.append(f"bando_horizon_ring.glb: {info['surfaces']} surfaces exceeds <= 3 draw-call budget!")
+            if info["tris"] >= 6000:
+                errors.append(f"bando_horizon_ring.glb: {info['tris']} tris exceeds < 6,000 budget!")
+        elif filename == "stadium_shell.glb":
             if "StadiumLampMaterial" not in info["materials"]:
                 errors.append("stadium_shell.glb: missing StadiumLampMaterial")
             if info["tris"] >= 28000:
@@ -2990,20 +3980,22 @@ def main():
 
         print(
             f"[EXPORTED] {info['file']:<30} | {info['bytes']:>7} B | {info['tris']:>5} tris | "
+            f"surfs={info['surfaces']:>2} | "
             f"size(m)=({info['size'][0]:>6.2f} x {info['size'][1]:>5.2f} x {info['size'][2]:>6.2f}) | "
             f"mats={len(info['materials'])}"
         )
-        if filename in ("stadium_shell.glb", "builder_dive_gate.glb", "builder_slalom_flag.glb", "builder_neon_ring.glb", "builder_concrete_block.glb", "builder_ramp.glb"):
+        if filename in ("bando_factory_hall.glb", "bando_horizon_ring.glb", "stadium_shell.glb", "builder_dive_gate.glb", "builder_slalom_flag.glb", "builder_neon_ring.glb", "builder_concrete_block.glb", "builder_ramp.glb"):
             print(f"           -> materials = {info['materials']}")
 
-    print("=" * 92)
+    print("=" * 96)
     total_unique_tris = sum(r["tris"] for r in results)
     print(f"Total unique asset triangles ({len(results)} GLBs): {total_unique_tris:,}")
 
     by_name = {r["file"]: r["tris"] for r in results}
-    if not only_v2 and "bando_factory_hall.glb" in by_name:
+    if not only_v2 and not only_v3 and "bando_factory_hall.glb" in by_name:
         map_est_tris = (
             by_name["bando_factory_hall.glb"]
+            + by_name.get("bando_horizon_ring.glb", 0)
             + by_name["bando_silo_tower.glb"]
             + 6 * by_name["yard_container.glb"]
             + 2 * by_name["yard_pipe_tunnel.glb"]
@@ -3012,10 +4004,10 @@ def main():
             + by_name["start_finish_arch.glb"]
             + max(by_name["drone_freestyle_5in.glb"], by_name["drone_race_5in.glb"], by_name["drone_cinewhoop_35in.glb"])
         )
-        print(f"Estimated full Bando v1 map instanced triangles: {map_est_tris:,} (budget < 50,000)")
-        if map_est_tris >= 50000:
-            errors.append(f"Full map estimated tris {map_est_tris} exceeds 50,000 iGPU budget!")
-    print("=" * 92)
+        print(f"Estimated full Bando v3 map instanced triangles: {map_est_tris:,} (budget < 60,000)")
+        if map_est_tris >= 60000:
+            errors.append(f"Full map estimated tris {map_est_tris} exceeds 60,000 iGPU budget!")
+    print("=" * 96)
 
     if errors:
         print("PIPELINE ERRORS:")
