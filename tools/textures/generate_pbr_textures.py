@@ -1,7 +1,7 @@
 """
-HOLY FPV v2.0 — Deterministic Seamless 1024x1024 Procedural PBR Texture Generator.
+HOLY FPV v3.2 — Deterministic Seamless 1024x1024 Procedural PBR Texture Generator.
 
-Generates 7 complete seamless PBR texture sets (21 PNG files) in godot/Assets/Textures/:
+Generates 9 complete seamless PBR texture sets (27 PNG files) in godot/Assets/Textures/:
   1. asphalt_wet_{albedo,normal,roughness}.png
   2. concrete_industrial_{albedo,normal,roughness}.png
   3. rust_corrugated_{albedo,normal,roughness}.png
@@ -9,6 +9,8 @@ Generates 7 complete seamless PBR texture sets (21 PNG files) in godot/Assets/Te
   5. dirt_track_{albedo,normal,roughness}.png
   6. carbon_weave_{albedo,normal,roughness}.png
   7. wood_crate_{albedo,normal,roughness}.png
+  8. gravel_rally_{albedo,normal,roughness}.png        (v3.2)
+  9. concrete_patched_{albedo,normal,roughness}.png    (v3.2)
 
 Conventions:
   - 1024x1024, mathematically seamless (periodic wrapping in X and Y)
@@ -17,7 +19,7 @@ Conventions:
   - Roughness: 8-bit Grayscale (linear, 0=mirror glossy, 255=fully matte)
 
 Usage:
-  "C:\\Program Files\\Blender Foundation\\Blender 5.3\\5.3\\python\\bin\\python.exe" tools/textures/generate_pbr_textures.py
+  "C:\\Program Files\\Blender Foundation\\Blender 5.3\\5.3\\python\\bin\\python.exe" tools/textures/generate_pbr_textures.py [--only-v32]
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from __future__ import annotations
 import math
 import os
 import struct
+import sys
 import time
 import zlib
 
@@ -801,6 +804,196 @@ def gen_wood_crate() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 # ==============================================================================
+# Texture 8: gravel_rally (Coarse Compacted Gravel/Dirt Rally Surface)
+# ==============================================================================
+
+def gen_gravel_rally() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    u, v = make_uv_grids(SIZE)
+
+    # Sweeping rally tire ruts meandering gently along Y (mathematically periodic)
+    rut_wobble = (fbm_periodic(SIZE, 2, 2, octaves=3, seed=801) - 0.5) * 0.14
+    rut_u = (u + rut_wobble) % 1.0
+    d_rut1 = np.abs(((rut_u - 0.26 + 0.5) % 1.0) - 0.5)
+    d_rut2 = np.abs(((rut_u - 0.74 + 0.5) % 1.0) - 0.5)
+    rut_mask = np.maximum(np.exp(-((d_rut1 / 0.105) ** 2)), np.exp(-((d_rut2 / 0.105) ** 2)))
+    shoulder_berm = np.maximum(
+        np.exp(-(((d_rut1 - 0.14) / 0.055) ** 2)),
+        np.exp(-(((d_rut2 - 0.14) / 0.055) ** 2)),
+    )
+    # Longitudinal rally tread/skid striations packed into the tire ruts
+    rut_scour = fbm_periodic(SIZE, 112, 10, octaves=3, seed=802) * rut_mask
+
+    macro = fbm_periodic(SIZE, 4, 4, octaves=5, seed=803)
+    mid = fbm_periodic(SIZE, 16, 16, octaves=4, seed=804)
+    grit = fbm_periodic(SIZE, 96, 96, octaves=3, seed=805)
+    rng = np.random.default_rng(806)
+    sand_micro = rng.normal(0.0, 1.0, (SIZE, SIZE)).astype(np.float32)
+
+    # Multi-scale angular crushed gravel pebbles (domain-warped Voronoi -> crisp fractured stones)
+    wu1 = u + (fbm_periodic(SIZE, 28, 28, octaves=3, seed=807) - 0.5) * 0.032
+    wv1 = v + (fbm_periodic(SIZE, 28, 28, octaves=3, seed=808) - 0.5) * 0.032
+    p1_f1, p1_edge, p1_val = voronoi_periodic(SIZE, 42, 42, seed=809, jitter=0.96, u_grid=wu1, v_grid=wv1)
+    # Coarse angular gravel pushed mostly onto shoulders & center crown, sparser inside deep tire ruts
+    coarse_pebble = (
+        _smoothstep(0.03, 0.20, p1_edge)
+        * (1.0 - _smoothstep(0.16, 0.34, p1_f1))
+        * _smoothstep(0.45, 0.72, p1_val)
+        * (1.0 - rut_mask * 0.55)
+    )
+
+    wu2 = u + (fbm_periodic(SIZE, 48, 48, octaves=2, seed=810) - 0.5) * 0.016
+    wv2 = v + (fbm_periodic(SIZE, 48, 48, octaves=2, seed=811) - 0.5) * 0.016
+    p2_f1, p2_edge, p2_val = voronoi_periodic(SIZE, 110, 110, seed=812, jitter=0.95, u_grid=wu2, v_grid=wv2)
+    med_pebble = _smoothstep(0.04, 0.24, p2_edge) * (1.0 - _smoothstep(0.18, 0.38, p2_f1)) * _smoothstep(0.32, 0.65, p2_val)
+
+    p3_f1, p3_edge, p3_val = voronoi_periodic(SIZE, 220, 220, seed=813, jitter=0.95, u_grid=wu2, v_grid=wv2)
+    fine_pebble = _smoothstep(0.05, 0.25, p3_edge) * (0.45 + 0.55 * p3_val)
+
+    height = (
+        0.50
+        - rut_mask * 0.20
+        + shoulder_berm * 0.13
+        + (rut_scour - 0.5 * rut_mask) * 0.09
+        + (macro - 0.5) * 0.14
+        + (mid - 0.5) * 0.10
+        + (grit - 0.5) * 0.10
+        + coarse_pebble * 0.24
+        + med_pebble * 0.15
+        + (fine_pebble - 0.5) * 0.12
+        + np.clip(sand_micro, -2.3, 2.3) * 0.028
+    )
+
+    # Albedo: compacted gravelly earth base with warm limestone/slate/ochre angular gravel stones
+    dirt_base = mix_rgb((0.30, 0.255, 0.205), (0.49, 0.425, 0.340), macro * 0.50 + mid * 0.30 + grit * 0.20)
+    rut_packed = mix_rgb((0.20, 0.168, 0.135), (0.31, 0.260, 0.205), mid * 0.55 + rut_scour * 0.45)
+    albedo = dirt_base * (1.0 - rut_mask[:, :, None] * 0.60) + rut_packed * (rut_mask[:, :, None] * 0.60)
+
+    # Multi-tone crushed mineral gravel (warm granite, pale limestone, dark slate)
+    stone_c1 = mix_rgb((0.34, 0.325, 0.300), (0.58, 0.535, 0.465), p1_val)
+    stone_c2 = mix_rgb((0.27, 0.255, 0.235), (0.53, 0.485, 0.415), p2_val)
+    albedo = albedo * (1.0 - coarse_pebble[:, :, None] * 0.78) + stone_c1 * (coarse_pebble[:, :, None] * 0.78)
+    albedo = albedo * (1.0 - med_pebble[:, :, None] * 0.58) + stone_c2 * (med_pebble[:, :, None] * 0.58)
+    albedo += ((fine_pebble - 0.5) * 0.065 + np.clip(sand_micro, -2.2, 2.2) * 0.016)[:, :, None]
+
+    # Roughness: loose dry gravel matte (0.86..0.96), packed tire ruts slightly slicker (0.64..0.76), stone facets (0.74..0.84)
+    rough = (
+        0.90
+        - rut_mask * 0.22
+        - coarse_pebble * 0.12
+        - med_pebble * 0.06
+        + (grit - 0.5) * 0.08
+    )
+    rough = _clamp01(rough)
+
+    normal = height_to_normal_opengl(height, strength=5.8)
+    return to_u8_rgb(albedo), normal, to_u8_gray(rough)
+
+
+# ==============================================================================
+# Texture 9: concrete_patched (Weathered Patched Industrial Concrete Slabs)
+# ==============================================================================
+
+def gen_concrete_patched() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    u, v = make_uv_grids(SIZE)
+
+    # 2x2 poured apron slab grid with recessed bitumen tar expansion joints
+    cols, rows = 2, 2
+    pu = (u * cols) % 1.0
+    pv = (v * rows) % 1.0
+    col_id = np.floor(u * cols).astype(np.int32)
+    row_id = np.floor(v * rows).astype(np.int32)
+    slab_hash = ((col_id * 53 + row_id * 97) % 13) / 12.0
+
+    # Organic chipped edges along the expansion tar joints
+    chip_n = (fbm_periodic(SIZE, 48, 48, octaves=3, seed=901) - 0.5) * 2.2
+    seam_x_px = np.minimum(pu, 1.0 - pu) * (SIZE / cols) + chip_n
+    seam_y_px = np.minimum(pv, 1.0 - pv) * (SIZE / rows) + chip_n
+    tar_seam = np.maximum(1.0 - _smoothstep(2.0, 6.2, seam_x_px), 1.0 - _smoothstep(2.0, 6.2, seam_y_px))
+    spall_rim = np.maximum(
+        _smoothstep(3.5, 6.5, seam_x_px) * (1.0 - _smoothstep(7.0, 14.0, seam_x_px)),
+        _smoothstep(3.5, 6.5, seam_y_px) * (1.0 - _smoothstep(7.0, 14.0, seam_y_px)),
+    ) * _smoothstep(0.45, 0.78, fbm_periodic(SIZE, 24, 24, octaves=3, seed=902))
+
+    # Multi-scale slab surface weathering, broom-sweep streaks & aggregate grit
+    macro = fbm_periodic(SIZE, 4, 4, octaves=5, seed=903)
+    mid = fbm_periodic(SIZE, 16, 16, octaves=4, seed=904)
+    fine = fbm_periodic(SIZE, 96, 96, octaves=3, seed=905)
+    broom = fbm_periodic(SIZE, 16, 160, octaves=2, seed=906)
+    rng = np.random.default_rng(907)
+    agg_grit = rng.normal(0.0, 1.0, (SIZE, SIZE)).astype(np.float32)
+
+    # Irregular repaired concrete pour patches (contrasting cement tone + troweled edge ridge)
+    patch_u = u + (fbm_periodic(SIZE, 6, 6, octaves=3, seed=908) - 0.5) * 0.08
+    patch_v = v + (fbm_periodic(SIZE, 6, 6, octaves=3, seed=909) - 0.5) * 0.08
+    patch_field = fbm_periodic(SIZE, 3, 3, octaves=4, seed=910, u_grid=patch_u, v_grid=patch_v)
+    patch_mask = _smoothstep(0.56, 0.62, patch_field) * (1.0 - tar_seam)
+    patch_border = _smoothstep(0.53, 0.58, patch_field) * (1.0 - _smoothstep(0.59, 0.64, patch_field))
+
+    # Subtle weathered hairline cracks across older concrete
+    cw_u = u + (fbm_periodic(SIZE, 8, 8, octaves=3, seed=911) - 0.5) * 0.09
+    cw_v = v + (fbm_periodic(SIZE, 8, 8, octaves=3, seed=912) - 0.5) * 0.09
+    _, crack_edge, _ = voronoi_periodic(SIZE, 5, 5, seed=913, jitter=0.92, u_grid=cw_u, v_grid=cw_v)
+    crack_gate = _smoothstep(0.42, 0.72, fbm_periodic(SIZE, 3, 3, octaves=2, seed=914))
+    cracks = (1.0 - _smoothstep(0.0, 0.014, crack_edge)) * crack_gate * (1.0 - patch_mask * 0.85)
+
+    # Exposed crushed aggregate grit in worn/spalled areas
+    _, agg_edge, agg_val = voronoi_periodic(SIZE, 160, 160, seed=915, jitter=0.95)
+    agg_stone = _smoothstep(0.04, 0.22, agg_edge)
+    wear_zone = _smoothstep(0.52, 0.80, fbm_periodic(SIZE, 8, 8, octaves=3, seed=916))
+
+    # Subtle worn industrial paint patina (faded weathered off-white/ochre scuffs near slab centers)
+    paint_field = fbm_periodic(SIZE, 10, 10, octaves=4, seed=917)
+    paint_fleck = _smoothstep(0.68, 0.82, paint_field) * _smoothstep(0.48, 0.72, fine) * (1.0 - patch_mask) * (1.0 - tar_seam) * 0.28
+
+    height = (
+        0.58
+        + (macro - 0.5) * 0.09
+        + (mid - 0.5) * 0.07
+        + (fine - 0.5) * 0.07
+        + (broom - 0.5) * 0.045
+        + patch_mask * 0.035
+        - patch_border * 0.06
+        - spall_rim * 0.14
+        + (agg_stone - 0.5) * 0.14 * (0.35 + 0.65 * wear_zone)
+        + np.clip(agg_grit, -2.2, 2.2) * 0.020
+        - tar_seam * 0.36
+        - cracks * 0.28
+    )
+
+    # Albedo: weathered grey-buff old concrete + slightly cooler/lighter patched mortar + dark tar seams
+    old_conc = mix_rgb((0.365, 0.358, 0.340), (0.535, 0.520, 0.492), macro * 0.48 + mid * 0.28 + slab_hash * 0.16 + broom * 0.08)
+    patch_conc = mix_rgb((0.445, 0.452, 0.448), (0.585, 0.588, 0.578), mid * 0.55 + fine * 0.45)
+    albedo = old_conc * (1.0 - patch_mask[:, :, None]) + patch_conc * patch_mask[:, :, None]
+
+    # Exposed aggregate salt-and-pepper grit & spalled joint edges
+    albedo += ((agg_val - 0.5) * 0.065 * agg_stone * (0.35 + 0.65 * wear_zone))[:, :, None]
+    albedo += (np.clip(agg_grit, -2.0, 2.0) * 0.012)[:, :, None]
+    albedo *= (1.0 - spall_rim[:, :, None] * 0.24)
+    albedo *= (1.0 - patch_border[:, :, None] * 0.22)
+    # Subtle worn weathered industrial paint patina
+    albedo = albedo * (1.0 - paint_fleck[:, :, None]) + paint_fleck[:, :, None] * np.array([0.66, 0.60, 0.46], dtype=np.float32)
+    # Darken cracks & fill expansion joints with dark bitumen tar
+    albedo *= (1.0 - cracks[:, :, None] * 0.62)
+    tar_col = np.array([0.105, 0.108, 0.116], dtype=np.float32)[None, None, :]
+    albedo = albedo * (1.0 - tar_seam[:, :, None] * 0.88) + tar_col * (tar_seam[:, :, None] * 0.88)
+
+    # Roughness: aged concrete (0.76..0.92), smoother troweled patch (0.60..0.72), satin bitumen tar (0.44)
+    rough = (
+        0.84
+        - patch_mask * 0.16
+        + wear_zone * 0.07
+        + spall_rim * 0.09
+        + (fine - 0.5) * 0.08
+        + cracks * 0.10
+    )
+    rough = rough * (1.0 - tar_seam) + (0.44 + fine * 0.08) * tar_seam
+    rough = _clamp01(rough)
+
+    normal = height_to_normal_opengl(height, strength=4.8)
+    return to_u8_rgb(albedo), normal, to_u8_gray(rough)
+
+
+# ==============================================================================
 # Runner
 # ==============================================================================
 
@@ -812,19 +1005,26 @@ GENERATORS = [
     ("dirt_track", gen_dirt_track),
     ("carbon_weave", gen_carbon_weave),
     ("wood_crate", gen_wood_crate),
+    ("gravel_rally", gen_gravel_rally),
+    ("concrete_patched", gen_concrete_patched),
 ]
+
+V32_NAMES = {"gravel_rally", "concrete_patched"}
 
 
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
+    only_v32 = "--only-v32" in sys.argv
+    selected = [(n, fn) for n, fn in GENERATORS if (not only_v32 or n in V32_NAMES)]
+
     t_all = time.perf_counter()
     total_bytes = 0
     print("=" * 84)
-    print(f"HOLY FPV v2.0 — Generating 7 Seamless {SIZE}x{SIZE} PBR Texture Sets (21 PNGs)")
+    print(f"HOLY FPV v3.2 — Generating {len(selected)} Seamless {SIZE}x{SIZE} PBR Texture Sets ({len(selected)*3} PNGs)")
     print(f"Output: {OUT_DIR}")
     print("=" * 84)
 
-    for name, fn in GENERATORS:
+    for name, fn in selected:
         t0 = time.perf_counter()
         albedo, normal, rough = fn()
         assert albedo.shape == (SIZE, SIZE, 3) and albedo.dtype == np.uint8
@@ -851,10 +1051,11 @@ def main() -> None:
         )
 
     total_mb = total_bytes / (1024 * 1024)
+    budget_mb = 12.0 if only_v32 else 36.0
     print("=" * 84)
-    print(f"DONE in {time.perf_counter() - t_all:.2f}s | 21 PNGs | Total size: {total_mb:.2f} MB (budget < 25 MB)")
+    print(f"DONE in {time.perf_counter() - t_all:.2f}s | {len(selected)*3} PNGs | Total size: {total_mb:.2f} MB (budget < {budget_mb:.0f} MB)")
     print("=" * 84)
-    assert total_mb < 25.0, f"Texture pack exceeded 25 MB budget: {total_mb:.2f} MB"
+    assert total_mb < budget_mb, f"Texture pack exceeded {budget_mb:.0f} MB budget: {total_mb:.2f} MB"
 
 
 if __name__ == "__main__":

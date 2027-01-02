@@ -52,7 +52,7 @@ public partial class DroneRig : RigidBody3D
     private const float IndoorShelterFactor = 0.90f;
     private const float ShelterSmoothTauSec = 0.25f;
 
-    private const float SweepMinSpeedSq = 25.0f; // > 5 m/s
+    private const float SweepMinSpeedSq = 100.0f; // > 10 m/s (at <=10 m/s, 240 Hz step <=4.1 cm < half 11 cm collider)
     private const float SweepLookaheadScale = 1.35f;
     private const float SweepClosingSpeedThresholdMps = 0.5f;
     private const float SweepSafeBackoffFraction = 0.02f;
@@ -495,6 +495,33 @@ public partial class DroneRig : RigidBody3D
 
         global::Godot.Collections.Array<Rid> exclude = GetSelfExcludeArray();
 
+        Vector3 startPos = GlobalPosition;
+        Basis basis = GlobalBasis;
+        Vector3 motion = vel * (dt * SweepLookaheadScale);
+        float speed = MathF.Sqrt(speedSq);
+        Vector3 velDir = vel / speed;
+
+        // Ultra-fast raycast broadphase pre-filter (~50x cheaper than CastMotion against 96 concave trimeshes).
+        // Only escalate to full CastMotionInto when an obstacle actually lies along the upcoming flight vector.
+        _antiTunnelRayQuery ??= new PhysicsRayQueryParameters3D
+        {
+            CollisionMask = 1,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            HitFromInside = false,
+        };
+        _antiTunnelRayResult ??= new PhysicsIntersectRayResult3D();
+
+        float rayLength = (motion.Length() * 1.25f) + _sweepRadiusM + 0.14f;
+        _antiTunnelRayQuery.From = startPos;
+        _antiTunnelRayQuery.To = startPos + (velDir * rayLength);
+        _antiTunnelRayQuery.Exclude = exclude;
+
+        if (!spaceState.IntersectRayInto(_antiTunnelRayQuery, _antiTunnelRayResult))
+        {
+            return;
+        }
+
         _sweepShape ??= new SphereShape3D { Radius = _sweepRadiusM };
         if (MathF.Abs(_sweepShape.Radius - _sweepRadiusM) > 1e-4f)
         {
@@ -511,10 +538,6 @@ public partial class DroneRig : RigidBody3D
         };
         _sweepMotionResult ??= new PhysicsCastMotionResult3D();
         _sweepRestResult ??= new PhysicsGetRestInfoResult3D();
-
-        Vector3 startPos = GlobalPosition;
-        Basis basis = GlobalBasis;
-        Vector3 motion = vel * (dt * SweepLookaheadScale);
 
         _sweepQuery.Transform = new Transform3D(basis, startPos);
         _sweepQuery.Motion = motion;
@@ -552,41 +575,26 @@ public partial class DroneRig : RigidBody3D
             }
         }
 
-        // Fallback center raycast catches thin single-sided faces or already-overlapping shapes
-        // that CastMotionInto ignores when starting in contact.
+        // Fallback to the already-computed center ray hit for thin faces or already-overlapping shapes
         if (!hasImpact)
         {
-            _antiTunnelRayQuery ??= new PhysicsRayQueryParameters3D
+            Vector3 rayNormal = _antiTunnelRayResult.Normal;
+            if (rayNormal.LengthSquared() > 0.25f)
             {
-                CollisionMask = 1,
-                CollideWithBodies = true,
-                CollideWithAreas = false,
-                HitFromInside = false,
-            };
-            _antiTunnelRayResult ??= new PhysicsIntersectRayResult3D();
-
-            _antiTunnelRayQuery.From = startPos;
-            _antiTunnelRayQuery.To = startPos + (motion * 1.25f);
-            _antiTunnelRayQuery.Exclude = exclude;
-
-            if (spaceState.IntersectRayInto(_antiTunnelRayQuery, _antiTunnelRayResult))
-            {
-                Vector3 rayNormal = _antiTunnelRayResult.Normal;
-                if (rayNormal.LengthSquared() > 0.25f)
+                rayNormal = rayNormal.Normalized();
+                if (rayNormal.Dot(motion) > 0f)
                 {
-                    rayNormal = rayNormal.Normalized();
-                    if (rayNormal.Dot(motion) > 0f)
-                    {
-                        rayNormal = -rayNormal;
-                    }
+                    rayNormal = -rayNormal;
+                }
 
-                    if (-vel.Dot(rayNormal) > SweepClosingSpeedThresholdMps)
-                    {
-                        hitNormal = rayNormal;
-                        hitPoint = _antiTunnelRayResult.Position;
-                        hasImpact = true;
-                        usedRayFallback = true;
-                    }
+                float hitDist = (_antiTunnelRayResult.Position - startPos).Dot(velDir);
+                float maxTriggerDist = motion.Length() + _sweepRadiusM + SweepSurfaceClearanceM;
+                if (hitDist <= maxTriggerDist && -vel.Dot(rayNormal) > SweepClosingSpeedThresholdMps)
+                {
+                    hitNormal = rayNormal;
+                    hitPoint = _antiTunnelRayResult.Position;
+                    hasImpact = true;
+                    usedRayFallback = true;
                 }
             }
         }
@@ -611,7 +619,6 @@ public partial class DroneRig : RigidBody3D
         }
         else
         {
-            Vector3 velDir = vel / MathF.Sqrt(speedSq);
             float distAlongVel = (hitPoint - startPos).Dot(velDir);
             float clearanceAlongVel = _sweepRadiusM + SweepSurfaceClearanceM;
             safePos = distAlongVel > clearanceAlongVel

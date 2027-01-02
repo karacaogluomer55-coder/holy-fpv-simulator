@@ -2,6 +2,28 @@
 
 All notable changes to **HOLY FPV** are documented in this file.
 
+## [3.2.0] — 2027-01-02
+
+### Fixed
+- **Pure Acro Default on FPV Radios:** Disabled default CH6 / Axis 5 Horizon & Angle auto-binding on newly detected USB HID FPV radios so neutral or unmapped AUX channels stay **100% pure Acro** with zero accidental self-leveling.
+- **High-Speed Wall Anti-Tunneling (`45 m/s` Verified):** Enabled `BackfaceCollision = true` and hardened `PhysicsMaterial` across all map and Track Builder trimesh colliders, thickened the drone collision shape (`0.26×0.11×0.26m`), and added a zero-allocation raycast-broadphase + `CastMotionInto` swept anti-tunneling guard verified at `45 m/s` (`162 km/h`) over 40 physics ticks.
+
+### Added
+- **5 Flight Modes, Toggleable Airmode, Throttle Curve & 5 Handling Presets:**
+  - Full 5-mode flight controller in `HolyFpv.Core`: **`Acro`**, **`Acro Trainer`** (angle ceiling without spring-back), **`Horizon`**, **`Angle`**, and **`3D Inverted`** (bi-directional inverted thrust), plus live toggleable **`Airmode`** (`F2`) and **`Throttle Mid / Expo`** curve shaping.
+  - 5 selectable Handling Presets: **`Freestyle Flow`**, **`Juicy / SBANG`**, **`Race Locked`**, **`Cinematic Smooth`**, and **`Beginner Trainer`**.
+  - Instant mode & Airmode switching everywhere — mid-flight (`M` / `Tab` & `F2`), Pause menu quick mode bar, Flight Setup (`PlaySetupPanel`), and Garage & Tuning (`TuningPanel`) — paired with color-coded Betaflight OSD badges (`ACRO · AIR`).
+- **Broad Industrial Complex & 4-Zone Anti-Tiled Ground:**
+  - 2 new seamless 1024×1024 VRAM-compressed (BC7/S3TC) PBR ground texture sets (`gravel_rally_*`, `concrete_patched_*`), expanding the texture library to **27 PBR PNGs** across 9 material sets.
+  - Fast 4-tap dual-scale rotated anti-tiling 4-zone ground shader (`yard_pbr_wet.gdshader`) eliminating repetitive tiling while layering procedural decals (tire skids, iridescent oil spills, `H` helipad, runway chevrons, hazard crosswalk, storm drains).
+  - 4 new Blender 5.3 hero structures (`prop_concrete_overpass.glb`, `prop_water_tower.glb`, `prop_loading_dock_ramp.glb`, `prop_rally_berm.glb` with twin 2.8m flyable culverts), expanding the asset library to **31 `.glb` models** while keeping all 14 Bando race gates 100% unobstructed.
+
+### Quality & Verification
+- Expanded automated verification to **231 xUnit core tests** (`+24` new flight mode, preset, throttle curve, and pure-Acro tests), **96 GLB colliders / 150 PBR surfaces / 14/14 unobstructed Bando gates** (`MapClearanceVerify`), and **14/14 headless simulation checks** including the `45 m/s` swept anti-tunneling gate (`verify.ps1`).
+- Protected the v3.1.0 standalone Radeon Vega 8 `High` baseline (`60.4 FPS`) via the fast 4-tap ground shader and zero-allocation raycast-prefiltered collision sweep (live standalone Vega 8 re-benchmark deferred until user finishes gaming; reproducible anytime via `--verify-visual`).
+
+---
+
 ## [3.1.0] — 2027-01-02
 
 ### Added

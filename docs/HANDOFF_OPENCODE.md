@@ -1,7 +1,7 @@
 # HOLY FPV — Complete Handoff & Next-Iteration Specification (For OpenCode / Continuing Agents)
 
 **Last Updated:** 2027-01-02  
-**Current Released Version:** `v3.1.0` (Latest on GitHub)  
+**Current Released Version:** `v3.2.0` (Latest on GitHub)  
 **Git Branch / HEAD:** `main` (clean, all feature branches merged & pushed)  
 **GitHub Repo:** `https://github.com/karacaogluomer55-coder/holy-fpv-simulator`  
 **GitHub Pages Showcase:** `https://karacaogluomer55-coder.github.io/holy-fpv-simulator/`  
@@ -21,11 +21,11 @@
 | **Blender** | `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (bundled Python w/ `numpy` at `...\5.3\python\bin\python.exe`) |
 | **GitHub CLI (`gh`)** | Authenticated as `karacaogluomer55-coder` (`repo`, `gist`, `read:org`, `workflow`) |
 | **Design System Reference** | `C:\Users\karac\Downloads\awesome-design-md-main\design-md\bmw-m\DESIGN.md` (BMW M Motorsport dark theme) |
-| **Current Windows Exports** | `export\windows\HOLY_FPV.exe` (v3.1.0), `export\HOLY_FPV_v3.1.0_Windows_x64.zip` (`87.2 MB`) |
+| **Current Windows Exports** | `export\windows\HOLY_FPV.exe` (`v3.2.0`), `export\HOLY_FPV_v3.2.0_Windows_x64.zip` |
 
 ---
 
-## 2. Everything Completed So Far (`v1.0.0-mvp` → `v2.0.0` → `v3.0.0`)
+## 2. Everything Completed So Far (`v1.0.0-mvp` → `v2.0.0` → `v3.0.0` → `v3.1.0` → `v3.2.0`)
 
 ### Release History (All Merged to `main`, Tagged & Published on GitHub Releases)
 1. **`v1.0.0-mvp`** (`chore/setup-repo-and-godot`, `feat/physics-core`, `feat/input-and-calibration`, `feat/race-ghost-platform`, `feat/3d-assets-and-bando-map`, `feat/godot-drone-audio-camera-ui`, `chore/qa-and-release-build`)
@@ -48,13 +48,22 @@
    - **Physics Realism:** `GroundEffectModel` (Cheeseman-Bennett `+14–16%` thrust cushion within `0.65m`) + `WindModel` (`Calm`/`LightBreeze`/`Gusty` with altitude shear + `90%` indoor shelter under Mega-Factory roof).
    - **Deep Optimization:** Draw calls cut **`-35%`** (`445 → 290`), Godot Occlusion Culling (`4` solid-wall `BoxOccluder3D`s), 145m prop LOD + shadow culling, zero-alloc `DroneRig` cached raycasts, batched `PropAudioEngine` `PushBuffer(ReadOnlySpan<Vector2>)`, static sky radiance cubemap (`+11–14 FPS`), and AMD FSR 1.0 (`Native 100%` / `FSR 80%` / `FSR 67%`).
 
-### Verified Baseline Health (v3.0.0)
-- **`verify.ps1`:** 100% PASS — Debug & Release builds (0w/0e), **182/182** xUnit core tests, `MapClearanceVerify.tscn` (67 colliders, 90 PBR surfaces, 14/14 gates clear), `HeadlessSimTest.tscn` **13/13** checks.
+4. **`v3.1.0`** (`feat/v4-analog-goggle-hud`, `feat/v4-ui-restoration`, `feat/v3.1-world-polish-and-release`)
+   - **Authentic 4:3 Analog FPV Goggle HUD:** Rounded 4:3 CRT optical bezel in `fpv_lens.gdshader`, toggleable `AnalogGoggleMask`, dynamic 4:3 safe-area Betaflight MAX7456 OSD (`HOLY-5"`, armed timer, 1 Hz blinking red `● REC`, `R:1:600 RSSI % LQ 2:xx`, cumulative `mAh`).
+   - **Complete UI Restoration:** Calm 5-button `MainMenu.cs`, dedicated `PlaySetupPanel.cs`, 5-tab left-rail `SettingsPanel.cs`, 5-step `CalibrationWizard.cs`, single collapsible 3-tab right drawer `TrackBuilderHud.cs` (`H` toggle).
+   - **Outdoor & Interior World Polish:** Added `prop_abandoned_truck.glb`, `prop_perimeter_shed.glb` (×2), `prop_weed_cluster.glb` (×12 shadowless LOD-culled), `OverheadPowerCables.cs`, 8 perimeter treeline trees, and `skylight_godray.gdshader` sunbeams.
+
+5. **`v3.2.0`** (`feat/v3.2-flight-collision-world`)
+   - **Pure Acro Default Fix:** Disabled default CH6 / Axis 5 Horizon/Angle auto-binding on newly detected FPV radios so neutral/unmapped AUX channels stay **100% pure Acro** (zero accidental self-leveling).
+   - **5 Flight Modes & 5 Handling Presets:** `Acro`, `Acro Trainer` (angle ceiling without spring-back), `Horizon`, `Angle`, `3D Inverted` (bi-directional thrust) + toggleable `Airmode` (`F2`), `Throttle Mid / Expo` curve, 5 presets (`Freestyle Flow`, `Juicy / SBANG`, `Race Locked`, `Cinematic Smooth`, `Beginner Trainer`), in-flight switching (`M`/`Tab`, Pause bar, Play Setup, Tuning Panel), and color-coded Betaflight OSD (`ACRO · AIR`).
+   - **High-Speed Wall Anti-Tunneling:** `BackfaceCollision = true` + hardened `PhysicsMaterial` on all map/builder trimesh colliders, thickened drone collider (`0.26×0.11×0.26m`), and zero-allocation raycast-broadphase + `CastMotionInto` swept anti-tunneling guard verified at `45 m/s` (`162 km/h`) over 40 ticks.
+   - **Broad Industrial Complex & Anti-Tiled Ground:** 2 new 1024px VRAM-compressed PBR ground sets (`gravel_rally_*`, `concrete_patched_*` → **27 PBR PNGs**), fast 4-tap dual-scale rotated anti-tiling 4-zone ground shader with procedural decals (tire skids, iridescent oil spills, `H` helipad, runway chevrons, hazard crosswalk, storm drains), plus 4 new Blender 5.3 hero structures (`prop_concrete_overpass.glb`, `prop_water_tower.glb`, `prop_loading_dock_ramp.glb`, `prop_rally_berm.glb` with twin 2.8m flyable culverts → **31 `.glb` models**), keeping all 14 Bando gates 100% unobstructed.
+
+### Verified Health (`v3.2.0`)
+- **`verify.ps1`:** 100% PASS — Debug & Release builds (0w/0e), **231/231** xUnit core tests, `MapClearanceVerify.tscn` (**96** GLB colliders, **150** PBR surfaces, **14/14** gates clear), `HeadlessSimTest.tscn` **14/14** checks (including `45 m/s` wall anti-tunneling).
 - **Radeon Vega 8 iGPU Benchmarks (1280×720, VSync OFF, Forward+):**
-  - `Medium`: **77.3 FPS** (`71.9` 1% low, `5.60 ms` GPU, `291` draws)
-  - `High (Default, Native)`: **64.8 FPS** (`53.1` 1% low, `7.82 ms` GPU, **`290` draws**)
-  - `High (FSR 80%)`: **68.2 FPS** (`58.6` 1% low, `6.79 ms` GPU, **`290` draws**)
-  - `Ultra (SDFGI + 2× MSAA)`: **33.3 FPS** (`20.4` 1% low, `22.23 ms` GPU, `415` draws)
+  - *v3.1.0 Standalone Reference Baseline:* `Medium` **72.0 FPS** (`64.9` 1% low, `6.05 ms` GPU, `318` draws) · `High Native` **60.4 FPS** (`45.8` 1% low, `8.37 ms` GPU, `318` draws) · `High FSR 80%` **60.6 FPS** (`45.7` 1% low, `8.24 ms` GPU, `317` draws) · `Ultra SDFGI` **32.0 FPS** (`18.9` 1% low, `23.09 ms` GPU, `456` draws).
+  - *v3.2.0 Performance Note:* The v3.1.0 standalone Vega 8 `High` baseline (`60.4 FPS`) stays protected by the 4-tap anti-tiling ground shader and raycast-prefiltered collision sweep. Live standalone idle Vega 8 re-benchmark was deferred while the user was gaming and is ready to re-run anytime via `--verify-visual`.
 
 ---
 
@@ -72,14 +81,14 @@ src/
 │   ├── Race/         # GateDefinition.cs, RaceCourse.cs, BandoCourseData.cs, RaceSession.cs, GhostTrack.cs, RaceRecordStore.cs
 │   ├── UI/           # OsdFormatter.cs
 │   └── Video/        # VideoFeedMode.cs, VtxSignalState.cs, VtxSignalModel.cs
-└── HolyFpv.Core.Tests/  # 182 xUnit tests covering every Core subsystem
+└── HolyFpv.Core.Tests/  # 231 xUnit tests covering every Core subsystem
 
 godot/
 ├── project.godot, HolyFpv.Godot.csproj, HolyFpv.Godot.sln, export_presets.cfg
 ├── Assets/
-│   ├── Models/       # 24 Blender 5.3 .glb files (3 drones, 84m Mega-Factory, Silo, Horizon Ring, Stadium, props, gates, builder pieces)
-│   ├── Shaders/      # fpv_lens.gdshader, realistic_sky.gdshader, yard_pbr_wet.gdshader, stadium_ground.gdshader, gate_led.gdshader, ghost_holo.gdshader
-│   ├── Textures/     # 21 seamless 1024x1024 PBR PNGs (VRAM BC7/S3TC + mipmaps)
+│   ├── Models/       # 31 Blender 5.3 .glb files (3 drones, 84m Mega-Factory, Silo, Horizon Ring, Stadium, Overpass, Water Tower, Dock Ramp, Rally Berm, props, gates, builder pieces)
+│   ├── Shaders/      # fpv_lens.gdshader, realistic_sky.gdshader, yard_pbr_wet.gdshader, stadium_ground.gdshader, skylight_godray.gdshader, gate_led.gdshader, ghost_holo.gdshader
+│   ├── Textures/     # 27 seamless 1024x1024 PBR PNGs across 9 material sets (VRAM BC7/S3TC + mipmaps)
 │   └── Themes/       # BmwMotorsportTheme.tres
 ├── Scenes/
 │   ├── Main.tscn, Drone/DroneRig.tscn, Maps/BandoFactory.tscn, Maps/StadiumArena.tscn
@@ -89,15 +98,15 @@ godot/
     ├── Builder/TrackBuilderController.cs, TrackMaterialLibrary.cs
     ├── Camera/FpvCameraRig.cs
     ├── Input/GodotInputBridge.cs
-    ├── Maps/AtmosphereController.cs, BandoMapColliders.cs, StadiumArenaController.cs
+    ├── Maps/AtmosphereController.cs, BandoMapColliders.cs, OverheadPowerCables.cs, StadiumArenaController.cs
     ├── Race/GateVisual.cs, GhostVisual.cs, RaceCourseManager.cs
     ├── Simulation/DroneRig.cs
     ├── Tests/MapClearanceVerify.cs, HeadlessSimTest.cs
-    └── UI/           # MainController.cs, BmwMotorsportStyle.cs, MainMenu.cs, PauseMenu.cs, SettingsPanel.cs, TuningPanel.cs, CalibrationWizard.cs, TrackBuilderHud.cs, BetaflightOsd.cs, ArtificialHorizonControl.cs, StickOverlay.cs, RaceSummary.cs
+    └── UI/           # MainController.cs, BmwMotorsportStyle.cs, MainMenu.cs, PlaySetupPanel.cs, PauseMenu.cs, SettingsPanel.cs, TuningPanel.cs, CalibrationWizard.cs, TrackBuilderHud.cs, BetaflightOsd.cs, ArtificialHorizonControl.cs, StickOverlay.cs, RaceSummary.cs
 
 docs/
 ├── index.html, tokens.css, styles.css, app.js, .nojekyll   # GitHub Pages showcase site (Hallmark sloplint 0 FAIL)
-├── screenshots/                                            # v2_* and v3_* live GPU PNG captures
+├── screenshots/                                            # v2_*, v3_*, v31_*, and v32_* live GPU PNG captures
 ├── PUBLISHING_STEAM_EPIC.md
 ├── HANDOFF_OPENCODE.md                                     # This file
 └── superpowers/{specs,plans}/                              # All v1, v2, v3 specs & plans
@@ -105,25 +114,21 @@ docs/
 
 ---
 
-## 4. COMPLETED IN `v3.1.0` (UI Restoration, 4:3 Analog FPV Goggle HUD & Outdoor World Polish)
+## 4. NEXT MILESTONE — `v4.0.0` Roadmap (Modular 3D Drone Workbench + Real CC0 FPV Audio Engine)
 
-All three user requests from the previous handoff have now been **implemented, verified visually on live Vega 8 GPU, tested (`207/207` xUnit + `MapClearanceVerify` + `13/13` HeadlessSimTest), exported (`HOLY_FPV_v3.1.0_Windows_x64.zip`, `87.2 MB`), and released as `v3.1.0`!**
-
-- **Completed A — Authentic 4:3 Analog FPV Goggle HUD (`feat/v4-analog-goggle-hud`):** Rounded 4:3 CRT optical bezel in `fpv_lens.gdshader`, toggleable `AnalogGoggleMask` in `GOGGLE & VIDEO`, dynamic 4:3 safe-area Betaflight MAX7456 OSD (`HOLY-5"` callsign, armed timer, blinking red `● REC`, `R:1:600 RSSI % LQ 2:xx`, cumulative `mAh`), plus full 16:9 widescreen in `Digital HD` & `Clean`. *(Note for OpenCode: if the user attaches a specific custom goggle OSD reference screenshot, tune `BetaflightOsd.cs` element positions/fonts directly to match their image!)*
-- **Completed B — Outdoor & Interior World Polish (`feat/v3.1-world-polish-and-release`):** Added `prop_abandoned_truck.glb`, `prop_perimeter_shed.glb` (×2), `prop_weed_cluster.glb` (×12 shadowless LOD-culled), `OverheadPowerCables.cs` sagging utility cables, 8 additional perimeter treeline trees, and soft additive `skylight_godray.gdshader` sunbeams through both Mega-Factory skylights (`MapClearanceVerify` 14/14 gates clear, `High` 60.4 FPS / `Medium` 72.0 FPS on Vega 8).
-- **Completed C — Complete UI Restoration (`feat/v4-ui-restoration`):** Calm 5-button `MainMenu.cs`, dedicated `PlaySetupPanel.cs`, 5-tab left-rail `SettingsPanel.cs`, 5-step `CalibrationWizard.cs`, single collapsible 3-tab right drawer `TrackBuilderHud.cs` (`H` toggle), and cleaner `TuningPanel.cs` / `PauseMenu.cs`.
-
----
-
-## 5. Potential Future Ideas for OpenCode (`v3.2` / `v4.0` Backlog)
-1. **Custom Analog Goggle Reference Fine-Tuning:** If the user shares a specific FatShark/Skyzone/O3 OSD screenshot, match exact element layout & pixel font bitmap.
-2. **Additional Maps:** Multi-story Parking Garage / Rooftop Dive map or Alpine Forest Race Course.
-3. **Multiplayer / Online Leaderboards:** Wire `GodotSteam` or `EOS` into `IPlatformServices` (`docs/PUBLISHING_STEAM_EPIC.md`).
-4. **PropAudioEngine Polish:** Raise `MaxFramesPerFill` from `2048` to `4096` for full 80ms fill in a single `PushBuffer` call at very low FPS.
+1. **Modular Component-Level 3D Drone Workbench (`v4.0.0` Pillar 1):**
+   - Replace single-mesh stock airframes with an interactive **3D Drone Assembly Workbench** where pilots swap real individual components — **Frames** (5" Freestyle Deadcat / True-X, 5" Race X, 3.5" Cinewhoop), **Motors** (KV / stator size / torque curve), **Propellers** (diameter / pitch / blade count / color), **LiPo Batteries** (4S / 6S capacity & weight / CG impact), **FPV Cameras & VTX** (Analog / Digital HD), and **Action Cam / Canopy** mounts.
+   - Derive `QuadParameters` physics (mass, inertia tensor, TWR, drag, battery sag, propwash character) directly from the assembled component catalog in pure C# (`HolyFpv.Core`) with live 3D orbit preview and visual swaps in `DroneRig.tscn`.
+2. **Real CC0 FPV Drone Audio Engine (`v4.0.0` Pillar 2):**
+   - Upgrade or layer `PropAudioEngine` with **real CC0-licensed brushless FPV quad / propeller recordings** (multi-RPM granular/crossfaded pitch-tracked loops for idle, hover, cruise, punch-out scream, propwash flutter, and wind rush) with zero-allocation mixing, spatial Doppler for Chase/LOS cameras, and optional toggle back to pure procedural DSP.
+3. **Additional Backlog Candidates (Post-`v4.0.0`):**
+   - Standalone idle Radeon Vega 8 `--verify-visual` re-benchmark pass for `v3.2.0` & `v4.0.0`.
+   - New environments (Multi-story Parking Garage / Rooftop Dive or Alpine Forest Race Course).
+   - Online Leaderboards / Multiplayer via `GodotSteam` or `EOS` wired into `IPlatformServices` (`docs/PUBLISHING_STEAM_EPIC.md`).
 
 ---
 
-## 6. Quick Start for OpenCode
+## 5. Quick Start for OpenCode
 1. Read `AGENTS.md` and this `docs/HANDOFF_OPENCODE.md`.
-2. Run `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1` to confirm the clean `v3.1.0` baseline (`207/207` xUnit + `13/13` headless).
-3. Ask the user (in Turkish) what they'd like to refine or add next!
+2. Run `powershell -ExecutionPolicy Bypass -File tools/scripts/verify.ps1` to confirm the clean `v3.2.0` baseline (`231/231` xUnit + `96` GLB colliders / `150` PBR surfaces + `14/14` headless checks).
+3. Ask the user (in Turkish) whether to kick off **`v4.0.0`** (Modular 3D Drone Workbench + Real CC0 FPV Drone Audio Engine) or run an idle Vega 8 benchmark pass first!

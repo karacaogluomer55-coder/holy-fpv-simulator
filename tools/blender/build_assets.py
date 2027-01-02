@@ -245,6 +245,8 @@ def create_palette() -> dict[str, bpy.types.Material]:
         "distant_industry": make_material("DistantIndustry", "#343942", metallic=0.18, roughness=0.86),
         # v4.0 World Polish materials
         "dry_weed": make_material("DryWeedFoliage", "#5b6438", metallic=0.0, roughness=0.88),
+        # v3.2 Hero Structures materials
+        "gravel_berm": make_material("GravelBerm", "#645848", metallic=0.0, roughness=0.92),
     }
 
 
@@ -4051,6 +4053,519 @@ def build_prop_weed_cluster(pal: dict[str, bpy.types.Material]):
 
 
 # ==============================================================================
+# Asset 28: prop_concrete_overpass.glb (~22m Span Ruined Concrete Overpass Bridge)
+# ==============================================================================
+
+def build_prop_concrete_overpass(pal: dict[str, bpy.types.Material]):
+    """
+    Ruined industrial concrete overpass / broken elevated highway bridge:
+      - Span ~22m along X (X: -11.4..+11.4), deck width 6.4m along Z (Z: -3.2..+3.2)
+      - Roadway deck top at Y = 8.50m, concrete New Jersey parapets up to Y = 9.55m
+      - 2 massive ribbed concrete piers at X = +/-8.2m leaving a HUGE 14.0m wide x 6.9m tall
+        unobstructed central flyable arch opening (> 12m x 6.5m) for powerloops & Matty flips!
+      - Jagged broken roadway ends with exposed rusted rebar rods & fractured concrete chunks
+    Strictly material-merged (4 surfaces: ConcreteMain, ConcreteDark, RustSteel, HazardYellow).
+    """
+    mb = MeshBuilder("Prop_Concrete_Overpass")
+    m_conc = pal["concrete_main"]
+    m_dark = pal["concrete_dark"]
+    m_rust = pal["megafactory_rust"]  # RustSteel (triplanar rust PBR)
+    m_haz = pal["hazard_yellow"]
+
+    # --- 1. Two Massive Ribbed Concrete Piers (X = -8.2m and X = +8.2m) ---
+    # Inner faces sit at X = -7.0m and X = +7.0m -> 14.0m clear horizontal arch span!
+    for sx in (-1.0, +1.0):
+        px = sx * 8.20
+        # Heavy stepped footing plinth (Y: 0.0..0.75m)
+        mb.add_box_bounds(px - 1.45, px + 1.45, 0.0, 0.42, -3.15, +3.15, m_dark)
+        mb.add_box_bounds(px - 1.25, px + 1.25, 0.42, 0.78, -2.85, +2.85, m_dark)
+        # Main vertical concrete pier shaft (2.2m X x 4.8m Z, Y: 0.78..7.35m)
+        mb.add_box_bounds(px - 1.10, px + 1.10, 0.78, 7.35, -2.40, +2.40, m_conc)
+        # 3 bold architectural vertical ribs on outer & inner pier faces (staying outside |X| > 6.85m!)
+        for rz in (-1.65, 0.0, +1.65):
+            mb.add_box((px, 4.05, rz), (2.46, 6.45, 0.48), m_dark)
+        # Outer cantilevered hammerhead pier cap beam (Y: 6.75..7.50m, spans full Z: -3.25..+3.25m)
+        mb.add_box_bounds(px - 1.35, px + 1.35, 6.78, 7.52, -3.25, +3.25, m_dark)
+        # Subtle inner arch haunch brackets strictly at X in [6.30..7.10], Y in [6.75..7.35] (leaves 12.6m x 6.75m clear!)
+        mb.add_box(
+            (sx * 6.75, 7.05, 0.0),
+            (0.95, 0.55, 5.20),
+            m_dark,
+            rot_g_deg=(0.0, 0.0, sx * 24.0),
+        )
+        # Hazard warning stripe collar near base of each pier (Y: 0.85..1.25m)
+        mb.add_box((px, 1.05, +2.44), (2.26, 0.36, 0.08), m_haz)
+        mb.add_box((px, 1.05, -2.44), (2.26, 0.36, 0.08), m_haz)
+
+    # --- 2. Longitudinal Prestressed Concrete Box Girders (Y: 7.35..7.92m) ---
+    # 3 deep highway I-girders spanning X: -10.8..+10.8m (bottom strictly at Y = 7.35m)
+    for gz in (-2.25, 0.0, +2.25):
+        mb.add_box_bounds(-10.6, +10.6, 7.35, 7.92, gz - 0.32, gz + 0.32, m_dark)
+        # Bottom flange lip
+        mb.add_box_bounds(-10.4, +10.4, 7.35, 7.49, gz - 0.44, gz + 0.44, m_dark)
+    # Transverse diaphragm stiffener beams at piers & midspan
+    for dx in (-8.2, 0.0, +8.2):
+        mb.add_box_bounds(dx - 0.24, dx + 0.24, 7.48, 7.92, -2.45, +2.45, m_dark)
+
+    # --- 3. Main Concrete Bridge Deck Slab (Y: 7.90..8.50m, jagged broken ends!) ---
+    # Intact core roadway span X: -9.8..+9.8, Z: -3.20..+3.20
+    mb.add_box_bounds(-9.80, +9.80, 7.90, 8.50, -3.20, +3.20, m_conc)
+    # Weathered dark asphalt wearing course cap on top of bridge deck (Y: 8.48..8.56m)
+    mb.add_box_bounds(-9.65, +9.65, 8.48, 8.56, -2.62, +2.62, m_dark)
+
+    # Jagged broken west end (-X: -11.5..-9.8) — stepped staggered concrete fracture fingers
+    mb.add_box_bounds(-11.35, -9.80, 7.90, 8.50, -3.20, -1.10, m_conc)
+    mb.add_box_bounds(-10.55, -9.80, 7.92, 8.48, -1.10, +0.95, m_conc)
+    mb.add_box_bounds(-11.65, -9.80, 7.90, 8.50, +0.95, +3.20, m_conc)
+    # Jagged broken east end (+X: +9.8..+11.6) — asymmetric shattered slab + drooping rubble lip
+    mb.add_box_bounds(+9.80, +11.60, 7.90, 8.50, -3.20, -0.65, m_conc)
+    mb.add_box_bounds(+9.80, +10.85, 7.92, 8.48, -0.65, +1.35, m_conc)
+    mb.add_box_bounds(+9.80, +11.20, 7.90, 8.50, +1.35, +3.20, m_conc)
+    # Dramatic tilted broken concrete slab chunk hanging off the east fracture (+X)
+    mb.add_box((+11.55, 7.82, +0.35), (1.35, 0.48, 1.85), m_conc, rot_g_deg=(4.0, -5.0, -26.0))
+    # Tilted rubble chunk off west fracture (-X)
+    mb.add_box((-11.05, 7.96, -0.10), (1.15, 0.46, 1.65), m_conc, rot_g_deg=(-3.0, 6.0, +22.0))
+
+    # --- 4. Concrete New Jersey Highway Parapet Walls (Z = +/-2.92m, Y = 8.50..9.55m) ---
+    # Built in segments with realistic broken-out gaps & fascia hazard clearance bar
+    parapet_segs_n = [(-10.6, -3.6), (-2.2, +5.4), (+6.8, +10.9)]
+    parapet_segs_s = [(-11.0, -5.2), (-3.8, +3.4), (+4.9, +10.4)]
+    for sz_sign, segs in ((-1.0, parapet_segs_n), (+1.0, parapet_segs_s)):
+        zc = sz_sign * 2.92
+        for x0, x1 in segs:
+            # Sloped concrete jersey base + upper parapet wall
+            mb.add_box_bounds(x0, x1, 8.50, 8.90, zc - 0.30, zc + 0.30, m_conc)
+            mb.add_box_bounds(x0, x1, 8.90, 9.52, zc - 0.18, zc + 0.18, m_conc)
+            mb.add_box_bounds(x0, x1, 9.48, 9.60, zc - 0.21, zc + 0.21, m_dark)  # Concrete coping cap
+        # Overhead bridge clearance warning fascia bar along central span (Z = +/-3.24m)
+        mb.add_box((0.0, 8.15, sz_sign * 3.24), (12.8, 0.26, 0.08), m_haz)
+
+    # --- 5. Exposed Rusted Rebar Rods Jutting from Broken Deck Ends & Parapet Gaps ---
+    west_rebars = [
+        (-11.2, 8.28, -2.55, -12.6, 8.14, -2.62),
+        (-11.2, 8.10, -1.75, -12.4, 7.82, -1.70),
+        (-10.4, 8.25, -0.55, -12.1, 8.12, -0.45),
+        (-10.4, 8.08, +0.35, -11.9, 7.70, +0.42),
+        (-11.5, 8.30, +1.55, -12.9, 8.22, +1.60),
+        (-11.5, 8.12, +2.45, -12.7, 7.90, +2.38),
+        (-10.6, 9.18, -2.92, -11.7, 9.05, -2.86),
+        (-11.0, 9.20, +2.92, -12.1, 8.96, +2.96),
+    ]
+    east_rebars = [
+        (+11.4, 8.30, -2.45, +12.9, 8.18, -2.52),
+        (+11.4, 8.10, -1.40, +12.7, 7.76, -1.32),
+        (+10.7, 8.24, -0.15, +12.3, 8.02, -0.10),
+        (+10.7, 8.08, +0.85, +12.2, 7.62, +0.92),
+        (+11.1, 8.32, +1.85, +12.6, 8.24, +1.90),
+        (+11.1, 8.12, +2.65, +12.4, 7.86, +2.60),
+        (+10.9, 9.18, -2.92, +12.0, 9.02, -2.96),
+        (+10.4, 9.20, +2.92, +11.6, 8.95, +2.88),
+    ]
+    for x0, y0, z0, x1, y1, z1 in west_rebars + east_rebars:
+        mb.add_beam((x0, y0, z0), (x1, y1, z1), 0.055, 0.055, m_rust)
+
+    finalize_merged_by_material([mb], prefix="Prop_Concrete_Overpass", uv_scale=0.25)
+
+
+# ==============================================================================
+# Asset 29: prop_water_tower.glb (~21.4m Tall Weathered Industrial Water Tower)
+# ==============================================================================
+
+def build_prop_water_tower(pal: dict[str, bpy.types.Material]):
+    """
+    Iconic ~21.4m tall weathered industrial steel water tower & dive landmark:
+      - 4 concrete pier footings (Y: 0..0.9m)
+      - 4 angled steel lattice legs with 3 horizontal tie tiers & X-bracing (Y: 0.8..13.5m)
+        leaving open ground-level fly-through bay below Y=4.5m!
+      - Central flanged riser standpipe (Y: 0..13.5m)
+      - Riveted cylindrical steel tank (Y: 13.4..18.4m, r=2.95m) with conical roof (to 20.9m)
+        & finial mast (21.6m)
+      - Wrap-around maintenance catwalk & safety railing at Y=13.35m + caged vertical ladder
+    Strictly material-merged (5 surfaces: ConcreteDark, RustSteel, WeatheredSteelDark, PipeIndustrial, HazardYellow).
+    """
+    mb = MeshBuilder("Prop_Water_Tower")
+    m_conc = pal["concrete_dark"]
+    m_rust = pal["megafactory_rust"]  # RustSteel
+    m_dark = pal["dark_steel"]        # WeatheredSteelDark
+    m_pipe = pal["pipe_industrial"]   # PipeIndustrial
+    m_haz = pal["hazard_yellow"]
+
+    def leg_xz(y: float) -> float:
+        t = max(0.0, min(1.0, (y - 0.85) / (13.60 - 0.85)))
+        return 2.68 * (1.0 - t) + 1.88 * t
+
+    # --- 1. Four Concrete Pier Footings + Central Riser Plinth ---
+    for sx in (-1.0, +1.0):
+        for sz in (-1.0, +1.0):
+            fx, fz = sx * 2.68, sz * 2.68
+            mb.add_box_bounds(fx - 0.62, fx + 0.62, 0.0, 0.32, fz - 0.62, fz + 0.62, m_conc)
+            mb.add_box_bounds(fx - 0.44, fx + 0.44, 0.32, 0.90, fz - 0.44, fz + 0.44, m_conc)
+    mb.add_cylinder((0.0, 0.28, 0.0), 0.78, 0.66, 0.56, m_conc, segments=10, axis_g="Y", smooth=False)
+
+    # --- 2. Four Angled Steel Lattice Legs (Y: 0.85..13.65m) ---
+    for sx in (-1.0, +1.0):
+        for sz in (-1.0, +1.0):
+            p_bot = (sx * 2.68, 0.85, sz * 2.68)
+            p_top = (sx * 1.88, 13.65, sz * 1.88)
+            mb.add_beam(p_bot, p_top, 0.26, 0.26, m_dark)
+            # Base anchor plate
+            mb.add_box((sx * 2.68, 0.94, sz * 2.68), (0.56, 0.08, 0.56), m_rust)
+
+    # --- 3. Horizontal Tie Beams & X-Bracing Tiers (Y = 4.6m, 9.0m, 13.2m) ---
+    # Lower bay Y = 0..4.5m stays completely OPEN (no X-bracing) for low fly-throughs!
+    tier_ys = [4.60, 9.00, 13.20]
+    for ty in tier_ys:
+        c = leg_xz(ty)
+        corners = [(-c, ty, -c), (+c, ty, -c), (+c, ty, +c), (-c, ty, +c)]
+        for i in range(4):
+            mb.add_beam(corners[i], corners[(i + 1) % 4], 0.16, 0.20, m_dark)
+
+    # Diagonal X-bracing in middle bay (4.6..9.0m) and upper bay (9.0..13.2m)
+    for y0, y1 in ((4.60, 9.00), (9.00, 13.20)):
+        c0 = leg_xz(y0)
+        c1 = leg_xz(y1)
+        b0 = [(-c0, y0, -c0), (+c0, y0, -c0), (+c0, y0, +c0), (-c0, y0, +c0)]
+        b1 = [(-c1, y1, -c1), (+c1, y1, -c1), (+c1, y1, +c1), (-c1, y1, +c1)]
+        for i in range(4):
+            j = (i + 1) % 4
+            mb.add_beam(b0[i], b1[j], 0.085, 0.085, m_rust)
+            mb.add_beam(b0[j], b1[i], 0.085, 0.085, m_rust)
+
+    # --- 4. Central Vertical Riser Standpipe & Flange Collars (Y: 0.5..13.4m) ---
+    mb.add_cylinder((0.0, 6.95, 0.0), 0.42, 0.42, 12.90, m_pipe, segments=12, axis_g="Y", smooth=True)
+    for fy in (2.5, 5.5, 8.5, 11.5):
+        mb.add_cylinder((0.0, fy, 0.0), 0.52, 0.52, 0.14, m_dark, segments=12, axis_g="Y", smooth=True)
+
+    # --- 5. Riveted Cylindrical Water Tank, Hemispherical Belly & Conical Roof ---
+    # Dished tank belly (Y: 12.55..13.45m)
+    mb.add_cylinder((0.0, 13.00, 0.0), 1.65, 2.95, 0.90, m_rust, segments=18, axis_g="Y", smooth=True)
+    # Main cylindrical tank wall (Y: 13.45..18.45m, radius 2.95m)
+    mb.add_cylinder((0.0, 15.95, 0.0), 2.95, 2.95, 5.00, m_rust, segments=18, axis_g="Y", smooth=True)
+    # 4 circumferential dark steel tension hoop bands around tank
+    for hy in (13.65, 15.10, 16.65, 18.15):
+        mb.add_cylinder((0.0, hy, 0.0), 3.02, 3.02, 0.14, m_dark, segments=18, axis_g="Y", smooth=True)
+    # High-vis aviation warning band near upper rim of tank
+    mb.add_cylinder((0.0, 17.65, 0.0), 2.99, 2.99, 0.36, m_haz, segments=18, axis_g="Y", smooth=True)
+    # Conical steel roof (Y: 18.45..20.85m, overhanging eave radius 3.22m -> peak 0.20m)
+    mb.add_cylinder((0.0, 19.65, 0.0), 3.22, 0.22, 2.40, m_dark, segments=18, axis_g="Y", smooth=True)
+    # Roof cap cupola & lightning rod mast (Y: 20.85..21.65m)
+    mb.add_cylinder((0.0, 20.95, 0.0), 0.30, 0.18, 0.26, m_rust, segments=10, axis_g="Y", smooth=True)
+    mb.add_cylinder((0.0, 21.35, 0.0), 0.045, 0.02, 0.72, m_dark, segments=6, axis_g="Y", smooth=True)
+
+    # --- 6. Wrap-Around Maintenance Catwalk & Safety Railing (Y = 13.35m, r = 3.72m) ---
+    # Hollow 12-sided steel walkway ring surrounding the tank base
+    mb.add_hollow_tube(
+        (0.0, 13.35, 0.0),
+        r_inner_bottom=2.92, r_outer_bottom=3.75,
+        r_inner_top=2.92, r_outer_top=3.75,
+        height=0.14, mat=m_dark, segments=12, axis_g="Y", smooth=False,
+    )
+    # 12 cantilevered support brackets + handrail posts + top & mid rail rings
+    n_posts = 12
+    r_rail = 3.70
+    pts_top = []
+    pts_mid = []
+    for i in range(n_posts):
+        ang = (2.0 * math.pi * i) / n_posts
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Underside knee bracket back to tank/column zone
+        mb.add_beam((ca * 2.25, 12.60, sa * 2.25), (ca * 3.68, 13.28, sa * 3.68), 0.08, 0.10, m_dark)
+        # Vertical safety stanchion
+        mb.add_beam((ca * r_rail, 13.40, sa * r_rail), (ca * r_rail, 14.52, sa * r_rail), 0.055, 0.055, m_dark)
+        pts_top.append((ca * r_rail, 14.48, sa * r_rail))
+        pts_mid.append((ca * r_rail, 13.94, sa * r_rail))
+    for i in range(n_posts):
+        j = (i + 1) % n_posts
+        mb.add_beam(pts_top[i], pts_top[j], 0.05, 0.05, m_haz)
+        mb.add_beam(pts_mid[i], pts_mid[j], 0.04, 0.04, m_dark)
+
+    # --- 7. Vertical Access Ladder & Protective Safety Cage (+Z Face, Y: 0.6..13.5m) ---
+    # Follows leg slope slightly outside the +Z face up to the catwalk!
+    p_lad_bot_l = (-0.24, 0.60, +2.78)
+    p_lad_top_l = (-0.24, 13.50, +3.52)
+    p_lad_bot_r = (+0.24, 0.60, +2.78)
+    p_lad_top_r = (+0.24, 13.50, +3.52)
+    mb.add_beam(p_lad_bot_l, p_lad_top_l, 0.05, 0.05, m_dark)
+    mb.add_beam(p_lad_bot_r, p_lad_top_r, 0.05, 0.05, m_dark)
+    # 22 rungs
+    for k in range(22):
+        t = (k + 0.5) / 22.0
+        ry = 0.60 + t * 12.90
+        rz = 2.78 + t * (3.52 - 2.78)
+        mb.add_box((0.0, ry, rz), (0.48, 0.035, 0.035), m_rust)
+    # Safety cage hoops every 1.8m starting above Y=3.2m (5 hoops + 2 vertical spine straps)
+    cage_ys = [3.4, 5.4, 7.4, 9.4, 11.4, 13.2]
+    for cy in cage_ys:
+        t = (cy - 0.60) / 12.90
+        cz = 2.78 + t * (3.52 - 2.78)
+        # U-shaped hoop extending +0.62m outward from ladder
+        mb.add_beam((-0.24, cy, cz), (-0.34, cy, cz + 0.58), 0.04, 0.04, m_dark)
+        mb.add_beam((+0.24, cy, cz), (+0.34, cy, cz + 0.58), 0.04, 0.04, m_dark)
+        mb.add_beam((-0.34, cy, cz + 0.58), (+0.34, cy, cz + 0.58), 0.04, 0.04, m_dark)
+    # Cage back vertical bars
+    t0 = (3.4 - 0.60) / 12.90
+    t1 = (13.2 - 0.60) / 12.90
+    z_c0 = 2.78 + t0 * (3.52 - 2.78) + 0.58
+    z_c1 = 2.78 + t1 * (3.52 - 2.78) + 0.58
+    mb.add_beam((-0.34, 3.4, z_c0), (-0.34, 13.2, z_c1), 0.035, 0.035, m_dark)
+    mb.add_beam((+0.34, 3.4, z_c0), (+0.34, 13.2, z_c1), 0.035, 0.035, m_dark)
+
+    finalize_merged_by_material([mb], prefix="Prop_Water_Tower", uv_scale=0.30)
+
+
+# ==============================================================================
+# Asset 30: prop_loading_dock_ramp.glb (~14m x 6m x 2.8m Dock Ramp & Canopy)
+# ==============================================================================
+
+def build_prop_loading_dock_ramp(pal: dict[str, bpy.types.Material]):
+    """
+    Industrial concrete & rusted-steel truck loading dock ramp:
+      - Footprint: 14.0m long (X: -7.0..+7.0) x 6.0m wide (Z: -3.0..+3.0)
+      - Elevated concrete dock deck (X: -7.0..-0.4, Y: 0..2.80m) + smooth vehicle drive-up ramp
+        rising from Y=0.0 at X=+7.0 up to Y=2.80m at X=-0.4
+      - Steel side safety railings, heavy rubber dock bumpers & yellow hazard edge strips
+      - Overhead sloped corrugated steel canopy awning over the dock deck (Y: 5.50..6.15m)
+        supported by 4 corner steel columns -> wide open 5.4m x 2.5m fly-through gap underneath!
+    Strictly material-merged (5 surfaces: ConcreteMain, RustSteel, WeatheredSteelDark, HazardYellow, RubberTire).
+    """
+    mb = MeshBuilder("Prop_Loading_Dock_Ramp")
+    m_conc = pal["concrete_main"]
+    m_rust = pal["megafactory_rust"]  # RustSteel
+    m_dark = pal["dark_steel"]        # WeatheredSteelDark
+    m_haz = pal["hazard_yellow"]
+    m_rub = pal["rubber_tire"]
+
+    deck_h = 2.80
+    # --- 1. Elevated Concrete Loading Dock Platform (X: -7.0..-0.4, Z: -3.0..+3.0, Y: 0..2.80m) ---
+    mb.add_box_bounds(-7.00, -0.40, 0.0, deck_h, -3.00, +3.00, m_conc)
+    # Recessed concrete wheel curb along rear (-Z) edge of platform
+    mb.add_box_bounds(-7.00, -0.40, deck_h, deck_h + 0.22, -3.00, -2.74, m_conc)
+    # High-vis yellow hazard dock edge bands along +Z truck side & -X loading face
+    mb.add_box_bounds(-7.04, -0.40, deck_h - 0.22, deck_h + 0.01, +2.98, +3.05, m_haz)
+    mb.add_box_bounds(-7.06, -6.99, deck_h - 0.22, deck_h + 0.01, -3.02, +3.02, m_haz)
+
+    # --- 2. Sloped Concrete Drive-Up Ramp (X: -0.40..+7.00, rising from Y=0 at +7.0 to Y=2.80 at -0.40) ---
+    # Extrude 2D ramp profile in (X, Y) along Z from -2.96 to +2.96
+    ramp_verts_n = [
+        mb.bm.verts.new(g2b(-0.40, 0.0, -2.96)),
+        mb.bm.verts.new(g2b(+7.00, 0.0, -2.96)),
+        mb.bm.verts.new(g2b(+7.00, 0.08, -2.96)),
+        mb.bm.verts.new(g2b(-0.40, deck_h, -2.96)),
+    ]
+    ramp_verts_s = [
+        mb.bm.verts.new(g2b(-0.40, 0.0, +2.96)),
+        mb.bm.verts.new(g2b(+7.00, 0.0, +2.96)),
+        mb.bm.verts.new(g2b(+7.00, 0.08, +2.96)),
+        mb.bm.verts.new(g2b(-0.40, deck_h, +2.96)),
+    ]
+    idx_c = mb.mat_idx(m_conc)
+    mb.bm.faces.new(list(reversed(ramp_verts_n))).material_index = idx_c
+    mb.bm.faces.new(ramp_verts_s).material_index = idx_c
+    for i in range(4):
+        j = (i + 1) % 4
+        f = mb.bm.faces.new((ramp_verts_n[i], ramp_verts_n[j], ramp_verts_s[j], ramp_verts_s[i]))
+        f.material_index = idx_c
+
+    # Sloped concrete safety curbs flanking both ramp sides (Z = +/-2.82m)
+    ramp_len = math.hypot(7.40, deck_h - 0.08)
+    ramp_pitch_deg = -math.degrees(math.atan2(deck_h - 0.08, 7.40))
+    for sz in (-2.84, +2.84):
+        mb.add_box((+3.30, 1.54, sz), (ramp_len, 0.24, 0.26), m_conc, rot_g_deg=(0.0, 0.0, ramp_pitch_deg))
+    # Ribbed dark steel traction plate transition lip at ramp foot (+X = +7.0)
+    mb.add_box((+7.12, 0.05, 0.0), (0.42, 0.08, 5.70), m_dark)
+
+    # --- 3. Steel Side Safety Railings (Ramp Sides & Dock Back Edge) ---
+    for sz in (-2.86, +2.86):
+        # 5 stanchion posts along sloped ramp
+        for k in range(5):
+            t = k / 4.0
+            rx = -0.30 + t * 6.90
+            ry_base = deck_h * (1.0 - t) + 0.14 * t
+            mb.add_box((rx, ry_base + 0.56, sz), (0.07, 1.12, 0.07), m_dark)
+        # Sloped top & mid handrails along ramp
+        mb.add_beam((-0.30, deck_h + 1.08, sz), (+6.60, 1.20, sz), 0.06, 0.06, m_haz)
+        mb.add_beam((-0.30, deck_h + 0.58, sz), (+6.60, 0.72, sz), 0.045, 0.045, m_dark)
+
+    # Back dock edge (-Z) guardrail between canopy columns (leaving +Z and -X open for trucks & flying!)
+    for rx in (-5.2, -3.6, -2.0):
+        mb.add_box((rx, deck_h + 0.62, -2.86), (0.07, 1.08, 0.07), m_dark)
+    mb.add_beam((-6.70, deck_h + 1.12, -2.86), (-0.70, deck_h + 1.12, -2.86), 0.06, 0.06, m_haz)
+    mb.add_beam((-6.70, deck_h + 0.62, -2.86), (-0.70, deck_h + 0.62, -2.86), 0.045, 0.045, m_dark)
+
+    # --- 4. Heavy Rubber Truck Dock Bumpers & Steel Backing Plates ---
+    # Along +Z side truck bay (3 pairs) and -X end truck bay (2 pairs)
+    for bx in (-6.1, -4.2, -2.3):
+        mb.add_box((bx, 2.32, +3.04), (0.72, 0.58, 0.08), m_dark)   # Steel mount plate
+        mb.add_box((bx, 2.32, +3.16), (0.58, 0.44, 0.20), m_rub)    # Heavy rubber bumper block
+    for bz in (-1.55, +1.55):
+        mb.add_box((-7.04, 2.32, bz), (0.08, 0.58, 0.72), m_dark)
+        mb.add_box((-7.16, 2.32, bz), (0.20, 0.44, 0.58), m_rub)
+    # Recessed steel dock leveler plate on deck edge
+    mb.add_box((-3.70, deck_h + 0.025, +2.05), (2.40, 0.05, 1.85), m_dark)
+
+    # --- 5. Overhead Corrugated Steel Canopy Awning with Wide Open Fly-Through Gaps ---
+    # 4 corner steel H-columns at X = {-6.75, -0.65}, Z = {-2.80, +2.80} (Y: 2.80..5.75m)
+    # Leaves > 5.4m x 2.6m clear fly-through opening along both X and Z underneath!
+    col_x = (-6.75, -0.65)
+    col_z = (-2.80, +2.80)
+    for cx in col_x:
+        for cz in col_z:
+            # Rear (-Z) columns slightly taller (6.05m) than front (+Z, 5.55m) for sloped drainage roof!
+            col_top = 6.02 if cz < 0.0 else 5.54
+            col_h = col_top - deck_h
+            mb.add_box((cx, deck_h + col_h * 0.5, cz), (0.22, col_h, 0.22), m_dark)
+            # Small top corner knee brace (strictly above Y=5.15m)
+            in_x = +0.55 if cx < -3.0 else -0.55
+            mb.add_beam((cx, col_top - 0.52, cz), (cx + in_x, col_top - 0.06, cz), 0.10, 0.10, m_dark)
+
+    # Longitudinal header purlin beams & transverse rafters
+    mb.add_box((-3.70, 5.96, -2.80), (6.50, 0.20, 0.18), m_dark)
+    mb.add_box((-3.70, 5.48, +2.80), (6.50, 0.20, 0.18), m_dark)
+    for rx in (-6.75, -4.70, -2.70, -0.65):
+        mb.add_beam((rx, 6.04, -3.15), (rx, 5.48, +3.25), 0.12, 0.18, m_dark)
+
+    # Sloped corrugated rusted-steel roof deck (overhangs slightly past dock edges)
+    canopy_pitch_deg = +math.degrees(math.atan2(0.56, 6.40))
+    mb.add_box((-3.70, 5.88, +0.05), (7.10, 0.14, 6.65), m_rust, rot_g_deg=(canopy_pitch_deg, 0.0, 0.0))
+    # 6 raised corrugated roof standing ribs
+    for rx in (-6.75, -5.53, -4.31, -3.09, -1.87, -0.65):
+        mb.add_box((rx, 5.98, +0.05), (0.12, 0.09, 6.68), m_dark, rot_g_deg=(canopy_pitch_deg, 0.0, 0.0))
+    # High-vis canopy front fascia clearance beam (+Z side)
+    mb.add_box((-3.70, 5.56, +3.35), (7.14, 0.24, 0.10), m_haz)
+
+    finalize_merged_by_material([mb], prefix="Prop_Loading_Dock_Ramp", uv_scale=0.30)
+
+
+# ==============================================================================
+# Asset 31: prop_rally_berm.glb (~20m Banked Gravel Rally Berm + 2x 2.8m Culverts)
+# ==============================================================================
+
+def build_prop_rally_berm(pal: dict[str, bpy.types.Material]):
+    """
+    Banked gravel/dirt rally corner berm with weathered concrete retaining wall,
+    2 massive flyable corrugated steel drainage culverts (2.80m inner diameter!)
+    embedded cleanly through the bank, and painted red/white rally corner chevron posts!
+      - Footprint: ~20m wide (X: -10.0..+10.0) x 7.8m deep (Z: -3.9..+3.9) x 4.4m tall
+      - Culvert centers at X = -3.8m and X = +3.8m, Y = 1.52m, running along Z (Z: -4.1..+4.1m)
+      - Both 2.80m circular bores are 100% unobstructed (verified mathematically)!
+    Strictly material-merged (5 surfaces: GravelBerm, ConcreteMain, RustSteel, MStripeRed, PaintWhite).
+    """
+    mb = MeshBuilder("Prop_Rally_Berm")
+    m_grav = pal["gravel_berm"]       # GravelBerm (upgraded to gravel_rally PBR by BandoMapColliders!)
+    m_conc = pal["concrete_main"]     # ConcreteMain (retaining wall & culvert headwalls)
+    m_rust = pal["megafactory_rust"]  # RustSteel (corrugated steel culverts & rib rings)
+    m_red = pal["m_red"]              # MStripeRed (preserved crisp red rally chevrons!)
+    m_wht = pal["paint_white"]        # PaintWhite (preserved crisp white rally chevrons!)
+
+    culv_xs = (-3.80, +3.80)
+    culv_y = 1.52
+    r_in = 1.40      # 2.80m clear inner flyable diameter!
+    r_out = 1.56
+    culv_len = 7.80  # Z: -3.90..+3.90
+
+    # --- 1. Two Massive Flyable Corrugated Drainage Culverts (2.80m Inner Diameter!) ---
+    for cx in culv_xs:
+        mb.add_hollow_tube(
+            (cx, culv_y, 0.0),
+            r_inner_bottom=r_in, r_outer_bottom=r_out,
+            r_inner_top=r_in, r_outer_top=r_out,
+            height=culv_len, mat=m_rust, segments=20, axis_g="Z", smooth=True,
+        )
+        # 5 raised corrugated exterior stiffening rib rings along culvert barrel
+        for rz in (-3.65, -2.00, 0.0, +2.00, +3.65):
+            mb.add_hollow_tube(
+                (cx, culv_y, rz),
+                r_inner_bottom=r_out - 0.02, r_outer_bottom=r_out + 0.12,
+                r_inner_top=r_out - 0.02, r_outer_top=r_out + 0.12,
+                height=0.22, mat=m_rust, segments=20, axis_g="Z", smooth=True,
+            )
+        # Concrete portal headwall collars & flared wing-walls at both ends (strictly outside r >= 1.52m!)
+        for sz in (-3.55, +3.55):
+            # Left & right vertical concrete headwall piers flanking culvert barrel
+            mb.add_box_bounds(cx - 2.05, cx - 1.54, 0.0, 3.35, sz - 0.30, sz + 0.30, m_conc)
+            mb.add_box_bounds(cx + 1.54, cx + 2.05, 0.0, 3.35, sz - 0.30, sz + 0.30, m_conc)
+            # Overhead concrete lintel headwall above culvert crown (Y: 3.06..3.68m)
+            mb.add_box_bounds(cx - 2.15, cx + 2.15, 3.06, 3.68, sz - 0.34, sz + 0.34, m_conc)
+
+    # --- 2. Banked Gravel/Dirt Earth Berm Sections (Strictly Outside Both 2.8m Culvert Bores!) ---
+    # Profile in (Z, Y): steep banked rally turn slope rising from +Z (+3.85m, Y=0) up to crown (-1.6m, Y=4.2m)
+    # and backed by the concrete retaining wall along -Z (-3.55m)!
+    berm_full_profile = [
+        (-3.35, 0.0),
+        (+3.95, 0.0),
+        (+3.25, 0.65),
+        (+1.95, 1.95),
+        (+0.35, 3.40),
+        (-1.45, 4.18),
+        (-3.35, 3.85),
+    ]
+    # Left solid flank bay: X in [-8.40, -5.36] (clear of left culvert outer edge -3.8 - 1.56 = -5.36!)
+    mb.add_profile_x(berm_full_profile, -8.40, -5.36, m_grav, smooth=True)
+    # Center solid divider bay: X in [-2.24, +2.24] (clear between both culverts!)
+    mb.add_profile_x(berm_full_profile, -2.24, +2.24, m_grav, smooth=True)
+    # Right solid flank bay: X in [+5.36, +8.40] (clear of right culvert outer edge +3.8 + 1.56 = +5.36!)
+    mb.add_profile_x(berm_full_profile, +5.36, +8.40, m_grav, smooth=True)
+
+    # Tapered sloped end-wings at far left (-10.2..-8.4) & far right (+8.4..+10.2) for organic banked curve
+    taper_profile_mid = [
+        (-3.35, 0.0), (+3.60, 0.0), (+2.10, 1.45), (-0.40, 2.85), (-2.60, 2.95), (-3.35, 2.65),
+    ]
+    taper_profile_end = [
+        (-3.10, 0.0), (+2.80, 0.0), (+1.00, 0.95), (-1.40, 1.45), (-3.10, 1.25),
+    ]
+    mb.add_profile_x(taper_profile_mid, -9.45, -8.40, m_grav, smooth=True)
+    mb.add_profile_x(taper_profile_end, -10.35, -9.45, m_grav, smooth=True)
+    mb.add_profile_x(taper_profile_mid, +8.40, +9.45, m_grav, smooth=True)
+    mb.add_profile_x(taper_profile_end, +9.45, +10.35, m_grav, smooth=True)
+
+    # Continuous gravel crown cap bridging OVER BOTH CULVERTS (strictly Y >= 3.08m, above culvert top 3.08m!)
+    crown_over_culv = [
+        (-3.35, 3.08),
+        (+1.15, 3.08),
+        (+0.10, 3.62),
+        (-1.45, 4.18),
+        (-3.35, 3.85),
+    ]
+    mb.add_profile_x(crown_over_culv, -5.38, -2.22, m_grav, smooth=True)
+    mb.add_profile_x(crown_over_culv, +2.22, +5.38, m_grav, smooth=True)
+
+    # --- 3. Weathered Concrete Retaining Wall Spine along Rear (-Z = -3.65m) ---
+    # 3 solid rear wall bays with vertical structural buttresses (leaving both culvert rear portals wide open!)
+    mb.add_box_bounds(-9.20, -5.36, 0.0, 4.10, -3.90, -3.32, m_conc)
+    mb.add_box_bounds(-2.24, +2.24, 0.0, 4.10, -3.90, -3.32, m_conc)
+    mb.add_box_bounds(+5.36, +9.20, 0.0, 4.10, -3.90, -3.32, m_conc)
+    # Continuous concrete retaining parapet beam across top of rear wall (Y: 3.62..4.28m)
+    mb.add_box_bounds(-9.20, +9.20, 3.62, 4.28, -3.96, -3.26, m_conc)
+    # Rear concrete buttress counterforts
+    for bx in (-8.40, -5.70, 0.0, +5.70, +8.40):
+        mb.add_box_bounds(bx - 0.28, bx + 0.28, 0.0, 3.85, -4.28, -3.86, m_conc)
+
+    # --- 4. Painted Red/White Rally Corner Chevron Boards & Posts along Berm Crest ---
+    # 5 bold motorsport corner chevron signboards perched along the crest (Y: 4.15..5.65m)
+    board_xs = (-7.4, -3.8, 0.0, +3.8, +7.4)
+    for idx_b, bx in enumerate(board_xs):
+        yaw = bx * -2.2  # Subtle curved fan angle following the rally turn!
+        # Twin steel mounting posts
+        for px_off in (-0.52, +0.52):
+            mb.add_box((bx + px_off, 4.55, -1.65), (0.09, 1.45, 0.09), m_rust, rot_g_deg=(0.0, yaw, 0.0))
+        # Red signboard backing panel (1.55m wide x 0.78m tall)
+        mb.add_box((bx, 5.18, -1.58), (1.56, 0.78, 0.07), m_red, rot_g_deg=(0.0, yaw, 0.0))
+        # Bold white directional chevron arrow bars mounted proud on front (+Z) face!
+        mb.add_beam((bx - 0.34, 5.44, -1.53), (bx + 0.14, 5.18, -1.53), 0.14, 0.05, m_wht)
+        mb.add_beam((bx - 0.34, 4.92, -1.53), (bx + 0.14, 5.18, -1.53), 0.14, 0.05, m_wht)
+        mb.add_beam((bx + 0.12, 5.44, -1.53), (bx + 0.56, 5.18, -1.53), 0.14, 0.05, m_wht)
+        mb.add_beam((bx + 0.12, 4.92, -1.53), (bx + 0.56, 5.18, -1.53), 0.14, 0.05, m_wht)
+
+    # Red/white striped rally apex marker bollards along the front toe of the berm (+Z)
+    for ax in (-8.8, -6.1, -1.6, +1.6, +6.1, +8.8):
+        mb.add_cylinder((ax, 0.28, +3.72), 0.09, 0.09, 0.56, m_wht, segments=8, axis_g="Y", smooth=True)
+        mb.add_cylinder((ax, 0.72, +3.72), 0.09, 0.09, 0.36, m_red, segments=8, axis_g="Y", smooth=True)
+        mb.add_cylinder((ax, 1.04, +3.72), 0.09, 0.09, 0.30, m_wht, segments=8, axis_g="Y", smooth=True)
+
+    finalize_merged_by_material([mb], prefix="Prop_Rally_Berm", uv_scale=0.30)
+
+
+# ==============================================================================
 # Main Pipeline Runner
 # ==============================================================================
 
@@ -4088,6 +4603,11 @@ ASSETS = [
     ("prop_abandoned_truck.glb", build_prop_abandoned_truck),
     ("prop_perimeter_shed.glb", build_prop_perimeter_shed),
     ("prop_weed_cluster.glb", build_prop_weed_cluster),
+    # v3.2 Broad Industrial Complex Hero Structures (4)
+    ("prop_concrete_overpass.glb", build_prop_concrete_overpass),
+    ("prop_water_tower.glb", build_prop_water_tower),
+    ("prop_loading_dock_ramp.glb", build_prop_loading_dock_ramp),
+    ("prop_rally_berm.glb", build_prop_rally_berm),
 ]
 
 V2_ASSET_NAMES = {
@@ -4117,14 +4637,24 @@ V31_ASSET_NAMES = {
     "prop_weed_cluster.glb",
 }
 
+V32_ASSET_NAMES = {
+    "prop_concrete_overpass.glb",
+    "prop_water_tower.glb",
+    "prop_loading_dock_ramp.glb",
+    "prop_rally_berm.glb",
+}
+
 
 def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     only_v2 = "--only-v2" in sys.argv
     only_v3 = "--only-v3" in sys.argv
     only_v31 = "--only-v31" in sys.argv or "--only-v4" in sys.argv
+    only_v32 = "--only-v32" in sys.argv
     render_v3 = "--render-v3-previews" in sys.argv
-    if only_v31:
+    if only_v32:
+        selected = [(f, fn) for f, fn in ASSETS if f in V32_ASSET_NAMES]
+    elif only_v31:
         selected = [(f, fn) for f, fn in ASSETS if f in V31_ASSET_NAMES]
     elif only_v3:
         selected = [(f, fn) for f, fn in ASSETS if f in V3_ASSET_NAMES]
@@ -4203,6 +4733,38 @@ def main():
                 errors.append(err)
             else:
                 print("  [PASS] builder_scaffolding_tower.glb: central 2.5m x 2.5m vertical dive shaft verified clear!")
+        elif filename == "prop_concrete_overpass.glb":
+            for obj in bpy.data.objects:
+                if obj.type == "MESH":
+                    err = verify_mesh_box_clear(obj.name, -6.10, +6.10, 0.05, 6.70, -3.50, +3.50)
+                    if err:
+                        errors.append(err)
+            if not any("Prop_Concrete_Overpass" in e for e in errors):
+                print("  [PASS] prop_concrete_overpass.glb: central flyable arch opening >= 12.2m x 6.65m verified clear!")
+        elif filename == "prop_loading_dock_ramp.glb":
+            for obj in bpy.data.objects:
+                if obj.type == "MESH":
+                    err = verify_mesh_box_clear(obj.name, -6.00, -1.30, 2.90, 5.10, -2.50, +2.50)
+                    if err:
+                        errors.append(err)
+            if not any("Prop_Loading_Dock_Ramp" in e for e in errors):
+                print("  [PASS] prop_loading_dock_ramp.glb: under-canopy open fly-through gap verified clear!")
+        elif filename == "prop_rally_berm.glb":
+            # Verify BOTH 2.8m circular drainage culvert bores at X = +/-3.80m, Y = 1.52m are 100% unobstructed!
+            min_r_left = 999.0
+            min_r_right = 999.0
+            for obj in bpy.data.objects:
+                if obj.type != "MESH":
+                    continue
+                for v in obj.data.vertices:
+                    # Blender coords: vx = gx, vy = -gz, vz = gy
+                    if abs(v.co.y) <= 4.10:
+                        min_r_left = min(min_r_left, math.hypot(v.co.x - (-3.80), v.co.z - 1.52))
+                        min_r_right = min(min_r_right, math.hypot(v.co.x - (+3.80), v.co.z - 1.52))
+            if min_r_left < 1.38 or min_r_right < 1.38:
+                errors.append(f"prop_rally_berm.glb: culvert bore intruded (min_r_L={min_r_left:.3f}m, min_r_R={min_r_right:.3f}m < 1.38m)")
+            else:
+                print(f"  [PASS] prop_rally_berm.glb: BOTH 2.80m drainage culverts 100% unobstructed (min_r={min(min_r_left, min_r_right):.3f}m)!")
 
         out_path = os.path.join(OUTPUT_DIR, filename)
         export_glb(out_path)
@@ -4283,6 +4845,11 @@ def main():
                 errors.append(f"prop_weed_cluster.glb: {info['tris']} tris exceeds < 240 budget!")
             if len(info["materials"]) != 1 or info["surfaces"] != 1:
                 errors.append(f"prop_weed_cluster.glb: expected 1 mat/surf, got {len(info['materials'])}/{info['surfaces']}!")
+        elif filename in V32_ASSET_NAMES:
+            if len(info["materials"]) > 5 or info["surfaces"] > 5:
+                errors.append(f"{filename}: {len(info['materials'])} mats / {info['surfaces']} surfs exceeds <= 5 budget!")
+            if info["tris"] >= 4000:
+                errors.append(f"{filename}: {info['tris']} tris exceeds < 4,000 budget!")
 
         print(
             f"[EXPORTED] {info['file']:<30} | {info['bytes']:>7} B | {info['tris']:>5} tris | "
@@ -4298,7 +4865,7 @@ def main():
     print(f"Total unique asset triangles ({len(results)} GLBs): {total_unique_tris:,}")
 
     by_name = {r["file"]: r["tris"] for r in results}
-    if not only_v2 and not only_v3 and not only_v31 and "bando_factory_hall.glb" in by_name:
+    if not only_v2 and not only_v3 and not only_v31 and not only_v32 and "bando_factory_hall.glb" in by_name:
         map_est_tris = (
             by_name["bando_factory_hall.glb"]
             + by_name.get("bando_horizon_ring.glb", 0)

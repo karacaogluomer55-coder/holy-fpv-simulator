@@ -31,6 +31,16 @@
 [ext_resource type="PackedScene" path="res://Assets/Models/prop_weed_cluster.glb" id="29_weed"]
 [ext_resource type="Shader" path="res://Assets/Shaders/skylight_godray.gdshader" id="30_godrayshader"]
 [ext_resource type="Script" path="res://Scripts/Maps/OverheadPowerCables.cs" id="31_cablescript"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_patched_albedo.png" id="32_patch_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_patched_normal.png" id="33_patch_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/concrete_patched_roughness.png" id="34_patch_rgh"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/gravel_rally_albedo.png" id="35_gravel_alb"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/gravel_rally_normal.png" id="36_gravel_nrm"]
+[ext_resource type="Texture2D" path="res://Assets/Textures/gravel_rally_roughness.png" id="37_gravel_rgh"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_concrete_overpass.glb" id="38_overpass"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_water_tower.glb" id="39_watertower"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_loading_dock_ramp.glb" id="40_dockramp"]
+[ext_resource type="PackedScene" path="res://Assets/Models/prop_rally_berm.glb" id="41_rallyberm"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("25_skyshader")
@@ -98,12 +108,20 @@ shader = ExtResource("3_yardshader")
 shader_parameter/asphalt_albedo = ExtResource("10_asphalt_alb")
 shader_parameter/asphalt_normal = ExtResource("11_asphalt_nrm")
 shader_parameter/asphalt_roughness = ExtResource("12_asphalt_rgh")
+shader_parameter/patched_concrete_albedo = ExtResource("32_patch_alb")
+shader_parameter/patched_concrete_normal = ExtResource("33_patch_nrm")
+shader_parameter/patched_concrete_roughness = ExtResource("34_patch_rgh")
+shader_parameter/gravel_rally_albedo = ExtResource("35_gravel_alb")
+shader_parameter/gravel_rally_normal = ExtResource("36_gravel_nrm")
+shader_parameter/gravel_rally_roughness = ExtResource("37_gravel_rgh")
 shader_parameter/outskirt_albedo = ExtResource("13_dirt_alb")
 shader_parameter/outskirt_normal = ExtResource("14_dirt_nrm")
 shader_parameter/outskirt_roughness = ExtResource("15_dirt_rgh")
 shader_parameter/world_size = 260.0
 shader_parameter/tile_size = 6.5
-shader_parameter/outskirt_tile_size = 8.0
+shader_parameter/concrete_tile_size = 7.5
+shader_parameter/gravel_tile_size = 7.0
+shader_parameter/outskirt_tile_size = 9.5
 shader_parameter/slab_size = 8.0
 shader_parameter/puddle_wetness = 0.62
 shader_parameter/normal_depth = 1.15
@@ -591,6 +609,18 @@ transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -82, 0, 12)
 
 [node name="PerimeterShed_East" parent="StaticObstacles" instance=ExtResource("28_shed")]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 82, 0, -68)
+
+[node name="ConcreteOverpass_SE" parent="StaticObstacles" instance=ExtResource("38_overpass")]
+transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, 75, 0, 48)
+
+[node name="WaterTower_NW" parent="StaticObstacles" instance=ExtResource("39_watertower")]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, -64, 0, -18)
+
+[node name="LoadingDockRamp_SW" parent="StaticObstacles" instance=ExtResource("40_dockramp")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -47, 0, -10)
+
+[node name="RallyBerm_West" parent="StaticObstacles" instance=ExtResource("41_rallyberm")]
+transform = Transform3D(0.207912, 0, 0.978148, 0, 1, 0, -0.978148, 0, 0.207912, -62, 0, 26)
 
 [node name="WorldPolishDecor" type="Node3D" parent="."]
 
