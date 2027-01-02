@@ -69,11 +69,24 @@ public sealed class OsdFormatterTests
 
     [Theory]
     [InlineData(FlightMode.Acro, "ACRO")]
-    [InlineData(FlightMode.Angle, "ANGL")]
+    [InlineData(FlightMode.AcroTrainer, "TRNR")]
     [InlineData(FlightMode.Horizon, "HRZN")]
+    [InlineData(FlightMode.Angle, "ANGL")]
+    [InlineData(FlightMode.Inverted3D, "3D")]
     public void FormatFlightModeTag_ReturnsBetaflightFourCharCode(FlightMode mode, string expected)
     {
         Assert.Equal(expected, OsdFormatter.FormatFlightModeTag(mode));
+    }
+
+    [Theory]
+    [InlineData(FlightMode.Acro, "ACRO")]
+    [InlineData(FlightMode.AcroTrainer, "ACRO TRAINER")]
+    [InlineData(FlightMode.Horizon, "HORIZON")]
+    [InlineData(FlightMode.Angle, "ANGLE")]
+    [InlineData(FlightMode.Inverted3D, "3D INVERTED")]
+    public void FormatFlightModeName_ReturnsFullDisplayName(FlightMode mode, string expected)
+    {
+        Assert.Equal(expected, OsdFormatter.FormatFlightModeName(mode));
     }
 
     [Theory]

@@ -30,8 +30,10 @@ public partial class CalibrationWizard : Control
     {
         None,
         Arm,
+        ModeAcroTrainer,
         ModeAngle,
         ModeHorizon,
+        Mode3D,
         Turtle,
         Reset,
     }
@@ -73,8 +75,10 @@ public partial class CalibrationWizard : Control
 
     // Step 4: AUX status labels
     private Label? _auxArmLabel;
+    private Label? _auxAcroTrainerLabel;
     private Label? _auxAngleLabel;
     private Label? _auxHorizonLabel;
+    private Label? _aux3DLabel;
     private Label? _auxTurtleLabel;
     private Label? _auxResetLabel;
 
@@ -447,8 +451,10 @@ public partial class CalibrationWizard : Control
             Aux = slot switch
             {
                 AuxSlot.Arm => aux with { Arm = binding },
+                AuxSlot.ModeAcroTrainer => aux with { ModeAcroTrainer = binding },
                 AuxSlot.ModeAngle => aux with { ModeAngle = binding },
                 AuxSlot.ModeHorizon => aux with { ModeHorizon = binding },
+                AuxSlot.Mode3D => aux with { Mode3D = binding },
                 AuxSlot.Turtle => aux with { Turtle = binding },
                 AuxSlot.Reset => aux with { Reset = binding },
                 _ => aux,
@@ -580,16 +586,20 @@ public partial class CalibrationWizard : Control
         // Step 4 AUX rows
         AuxBindings aux = _workingProfile.Aux ?? new AuxBindings();
         _auxArmLabel!.Text = FormatAux(aux.Arm);
+        _auxAcroTrainerLabel!.Text = FormatAux(aux.ModeAcroTrainer);
         _auxAngleLabel!.Text = FormatAux(aux.ModeAngle);
         _auxHorizonLabel!.Text = FormatAux(aux.ModeHorizon);
+        _aux3DLabel!.Text = FormatAux(aux.Mode3D);
         _auxTurtleLabel!.Text = FormatAux(aux.Turtle);
         _auxResetLabel!.Text = FormatAux(aux.Reset);
 
         // Step 5 summary
         int boundAuxCount = 0;
         if (aux.Arm?.IsEnabled == true) boundAuxCount++;
+        if (aux.ModeAcroTrainer?.IsEnabled == true) boundAuxCount++;
         if (aux.ModeAngle?.IsEnabled == true) boundAuxCount++;
         if (aux.ModeHorizon?.IsEnabled == true) boundAuxCount++;
+        if (aux.Mode3D?.IsEnabled == true) boundAuxCount++;
         if (aux.Turtle?.IsEnabled == true) boundAuxCount++;
         if (aux.Reset?.IsEnabled == true) boundAuxCount++;
 
@@ -598,7 +608,7 @@ public partial class CalibrationWizard : Control
             $"CONTROLLER:   {devName.ToUpperInvariant()} ({kindLabel})\n" +
             $"RADIO MODE:   MODE {(int)_workingProfile.RadioMode}   ·   THROTTLE: {(fullRange ? "FULL RANGE (-1..+1)" : "SPRING-CENTER ZERO")}\n" +
             $"STICK AXES:   THR AX {_workingProfile.ThrottleAxis.AxisIndex}  |  YAW AX {_workingProfile.YawAxis.AxisIndex}  |  PIT AX {_workingProfile.PitchAxis.AxisIndex}  |  ROL AX {_workingProfile.RollAxis.AxisIndex}\n" +
-            $"AUX SWITCHES: {boundAuxCount} OF 5 BOUND");
+            $"AUX SWITCHES: {boundAuxCount} OF 7 BOUND");
 
         _suppressUiEvents = false;
     }
@@ -1087,19 +1097,43 @@ public partial class CalibrationWizard : Control
     private Control BuildStep4AuxSwitchesPage()
     {
         var col = new VBoxContainer();
-        col.AddThemeConstantOverride("separation", 10);
+        col.AddThemeConstantOverride("separation", 6);
 
         col.AddChild(BmwMotorsportStyle.CreateSectionHeader("OPTIONAL AUX SWITCHES (ANALOG CH5–CH8 OR GAMEPAD BUTTONS)", 13));
 
-        col.AddChild(CreateAuxRow("ARM SWITCH", AuxSlot.Arm, out _auxArmLabel));
-        col.AddChild(CreateAuxRow("MODE: ANGLE", AuxSlot.ModeAngle, out _auxAngleLabel));
-        col.AddChild(CreateAuxRow("MODE: HORIZON", AuxSlot.ModeHorizon, out _auxHorizonLabel));
-        col.AddChild(CreateAuxRow("TURTLE MODE", AuxSlot.Turtle, out _auxTurtleLabel));
-        col.AddChild(CreateAuxRow("RESET QUAD", AuxSlot.Reset, out _auxResetLabel));
+        var modeHint = BmwMotorsportStyle.CreateSubtleLabel(
+            "All Mode AUX switches default to OFF (guaranteed Pure Acro). Bind only if you want physical radio switches.",
+            12,
+            BmwMotorsportStyle.BodyText);
+        modeHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(modeHint);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        col.AddChild(scroll);
+
+        var rowsCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        rowsCol.AddThemeConstantOverride("separation", 5);
+        scroll.AddChild(rowsCol);
+
+        rowsCol.AddChild(CreateAuxRow("ARM SWITCH", AuxSlot.Arm, out _auxArmLabel));
+        rowsCol.AddChild(CreateAuxRow("MODE: ACRO TRAINER", AuxSlot.ModeAcroTrainer, out _auxAcroTrainerLabel));
+        rowsCol.AddChild(CreateAuxRow("MODE: HORIZON", AuxSlot.ModeHorizon, out _auxHorizonLabel));
+        rowsCol.AddChild(CreateAuxRow("MODE: ANGLE", AuxSlot.ModeAngle, out _auxAngleLabel));
+        rowsCol.AddChild(CreateAuxRow("MODE: 3D INVERTED", AuxSlot.Mode3D, out _aux3DLabel));
+        rowsCol.AddChild(CreateAuxRow("TURTLE MODE", AuxSlot.Turtle, out _auxTurtleLabel));
+        rowsCol.AddChild(CreateAuxRow("RESET QUAD", AuxSlot.Reset, out _auxResetLabel));
 
         col.AddChild(BmwMotorsportStyle.CreateSubtleLabel(
-            "AUX bindings are optional — keyboard shortcuts (R reset, M flight mode, T turtle) remain available anytime.",
-            12,
+            "AUX bindings are optional — keyboard shortcuts (R reset, M/TAB flight mode, F2 airmode, F turtle) remain available anytime.",
+            11,
             BmwMotorsportStyle.MutedText));
 
         return col;
@@ -1142,22 +1176,22 @@ public partial class CalibrationWizard : Control
         var rowCard = new PanelContainer();
         rowCard.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 14, 8));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 12, 5));
 
         var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 10);
+        row.AddThemeConstantOverride("separation", 8);
         rowCard.AddChild(row);
 
-        var lbl = BmwMotorsportStyle.CreateHeadingLabel(title, 13, BmwMotorsportStyle.InkWhite);
-        lbl.CustomMinimumSize = new Vector2(140f, 0f);
+        var lbl = BmwMotorsportStyle.CreateHeadingLabel(title, 12, BmwMotorsportStyle.InkWhite);
+        lbl.CustomMinimumSize = new Vector2(168f, 0f);
         row.AddChild(lbl);
 
-        statusLabel = BmwMotorsportStyle.CreateMonoLabel("UNBOUND", 13, BmwMotorsportStyle.BodyText);
+        statusLabel = BmwMotorsportStyle.CreateMonoLabel("UNBOUND", 12, BmwMotorsportStyle.BodyText);
         statusLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(statusLabel);
 
-        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CAPTURE", () => BeginCaptureAux(slot), 32f));
-        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CLEAR", () => ClearAux(slot), 32f));
+        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CAPTURE", () => BeginCaptureAux(slot), 28f));
+        row.AddChild(BmwMotorsportStyle.CreateSecondaryButton("CLEAR", () => ClearAux(slot), 28f));
         return rowCard;
     }
 }

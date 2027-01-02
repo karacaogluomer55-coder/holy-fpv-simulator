@@ -43,6 +43,7 @@ public partial class HeadlessSimTest : Node3D
         VerifyV3GroundEffectLow,
         VerifyV3AltitudeAndOutdoorWind,
         VerifyV3ShelteredIndoorWind,
+        VerifyHighSpeedWallAntiTunneling,
         Done,
     }
 
@@ -70,6 +71,11 @@ public partial class HeadlessSimTest : Node3D
     private float _v3HighGroundEffect;
     private float _v3OutdoorWindSpeed;
     private int _v3OccluderCount;
+    private Node3D? _wallTestRoot;
+    private int _wallTestTickCounter;
+    private int _wallTestImpactCount;
+    private float _wallTestMinZ;
+    private bool _wallTestLaunched;
 
     public override void _Ready()
     {
@@ -147,6 +153,12 @@ public partial class HeadlessSimTest : Node3D
         if (_phase == TestPhase.VerifyV3ShelteredIndoorWind)
         {
             RunVerifyV3ShelteredIndoorWindPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyHighSpeedWallAntiTunneling)
+        {
+            RunVerifyHighSpeedWallAntiTunnelingPhase();
             return;
         }
 
@@ -1095,12 +1107,148 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
+        GD.Print($"[PASS] Check 13: V3 GroundEffect (floor={_v3LowGroundEffect:F3}x vs alt={_v3HighGroundEffect:F3}x), Gusty Wind Shelter (outdoor={_v3OutdoorWindSpeed:F2} m/s vs Mega-Factory indoor={indoorWindSpeed:F2} m/s, shelter={shelterFactor:F2}), BandoHorizonRing (shadowless), {_v3OccluderCount} OccluderInstance3Ds, realistic_sky.gdshader, and FSR 1.0 (100%/80%/67%) verified.");
+
+        // Check 14: High-speed 45 m/s (162 km/h) wall anti-tunneling verification against thin trimesh wall
+        BeginCheck14HighSpeedWallAntiTunneling(_main);
+    }
+
+    private void BeginCheck14HighSpeedWallAntiTunneling(MainController main)
+    {
+        main.ApplyWindPreset(WindPreset.Calm);
+        main.Drone.DamageEnabled = false;
+
+        _wallTestRoot = new Node3D
+        {
+            Name = "Check14HighSpeedTestWall",
+            Position = new Vector3(0f, 5.0f, -5.0f),
+        };
+
+        var wallMesh = new MeshInstance3D
+        {
+            Name = "WallMesh",
+            Mesh = new BoxMesh { Size = new Vector3(16f, 10f, 0.15f) },
+        };
+        _wallTestRoot.AddChild(wallMesh);
+        wallMesh.CreateTrimeshCollision();
+
+        var wallPhysMat = new PhysicsMaterial
+        {
+            Friction = 0.70f,
+            Bounce = 0.20f,
+        };
+        foreach (Node child in wallMesh.GetChildren())
+        {
+            if (child is not StaticBody3D body)
+            {
+                continue;
+            }
+
+            body.CollisionLayer = 1;
+            body.CollisionMask = 1;
+            body.PhysicsMaterialOverride = wallPhysMat;
+            foreach (Node shapeChild in body.GetChildren())
+            {
+                if (shapeChild is CollisionShape3D { Shape: ConcavePolygonShape3D concave })
+                {
+                    concave.BackfaceCollision = true;
+                    concave.Margin = 0.02f;
+                }
+            }
+        }
+
+        main.AddChild(_wallTestRoot);
+
+        _wallTestTickCounter = 0;
+        _wallTestImpactCount = 0;
+        _wallTestMinZ = float.PositiveInfinity;
+        _wallTestLaunched = false;
+
+        main.Drone.ImpactOccurred += OnWallTestImpact;
+        main.Drone.ResetToSpawn(new Transform3D(Basis.Identity, new Vector3(0f, 5.0f, -1.5f)));
+        main.Drone.InputBridge.SetSyntheticOverride(new StickCommand(Throttle: 0f, ArmSwitch: true));
+        _phase = TestPhase.VerifyHighSpeedWallAntiTunneling;
+    }
+
+    private void OnWallTestImpact(float impulseNs, Vector3 localHitPoint)
+    {
+        _wallTestImpactCount++;
+    }
+
+    private void RunVerifyHighSpeedWallAntiTunnelingPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        if (!_wallTestLaunched)
+        {
+            _wallTestLaunched = true;
+            Transform3D launchTf = new(Basis.Identity, new Vector3(0f, 5.0f, -1.5f));
+            Vector3 launchVel = new(0f, 0f, -45.0f);
+
+            _main.Drone.ResetToSpawn(launchTf);
+            _main.Drone.LinearVelocity = launchVel;
+            Rid bodyRid = _main.Drone.GetRid();
+            if (bodyRid.IsValid)
+            {
+                PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.LinearVelocity, launchVel);
+            }
+
+            _main.Drone.InputBridge.SetSyntheticOverride(new StickCommand(
+                Throttle: 0.70f,
+                Roll: 0f,
+                Pitch: -1.0f,
+                Yaw: 0f,
+                ArmSwitch: true,
+                RequestedFlightMode: FlightMode.Angle));
+
+            _wallTestTickCounter = 0;
+            return;
+        }
+
+        _wallTestTickCounter++;
+        float currZ = _main.Drone.GlobalPosition.Z;
+        _wallTestMinZ = MathF.Min(_wallTestMinZ, currZ);
+
+        if (currZ <= -5.0f)
+        {
+            float velZ = _main.Drone.LinearVelocity.Z;
+            CleanupCheck14WallTest();
+            Fail($"Check 14 FAILED: Drone tunneled behind thin trimesh wall at Z=-5.0m on tick {_wallTestTickCounter} (Z={currZ:F3}m, velZ={velZ:F2} m/s).");
+            return;
+        }
+
+        if (_wallTestTickCounter < 40)
+        {
+            return;
+        }
+
+        float finalVelZ = _main.Drone.LinearVelocity.Z;
+        int impacts = _wallTestImpactCount;
+        float minZ = _wallTestMinZ;
+
+        CleanupCheck14WallTest();
+
+        if (impacts <= 0)
+        {
+            Fail($"Check 14 FAILED: Expected at least 1 impact against test wall at Z=-5.0m, got 0 (minZ={minZ:F3}m, finalVelZ={finalVelZ:F2} m/s).");
+            return;
+        }
+
+        if (finalVelZ < -2.0f)
+        {
+            Fail($"Check 14 FAILED: Expected drone velocity to reverse/rebound (velZ >= -2.0 m/s), got {finalVelZ:F2} m/s (minZ={minZ:F3}m, impacts={impacts}).");
+            return;
+        }
+
         // Restore defaults cleanly
         _main.Drone.InputBridge.SetSyntheticOverride(null);
         _main.ApplyWindPreset(WindPreset.LightBreeze);
         _main.ReturnToMainMenu();
 
-        GD.Print($"[PASS] Check 13: V3 GroundEffect (floor={_v3LowGroundEffect:F3}x vs alt={_v3HighGroundEffect:F3}x), Gusty Wind Shelter (outdoor={_v3OutdoorWindSpeed:F2} m/s vs Mega-Factory indoor={indoorWindSpeed:F2} m/s, shelter={shelterFactor:F2}), BandoHorizonRing (shadowless), {_v3OccluderCount} OccluderInstance3Ds, realistic_sky.gdshader, and FSR 1.0 (100%/80%/67%) verified.");
+        GD.Print($"[PASS] Check 14: High-speed 45 m/s (162 km/h) wall anti-tunneling verified over 40 ticks (minZ={minZ:F3}m > -5.000m, impacts={impacts}, finalVelZ={finalVelZ:F2} m/s).");
 
         _main.QueueFree();
         _main = null;
@@ -1108,6 +1256,21 @@ public partial class HeadlessSimTest : Node3D
         _phase = TestPhase.Done;
         GD.Print("ALL HEADLESS SIM TESTS PASSED");
         GetTree().Quit(0);
+    }
+
+    private void CleanupCheck14WallTest()
+    {
+        if (_main is not null && GodotObject.IsInstanceValid(_main))
+        {
+            _main.Drone.ImpactOccurred -= OnWallTestImpact;
+        }
+
+        if (_wallTestRoot is not null && GodotObject.IsInstanceValid(_wallTestRoot))
+        {
+            _wallTestRoot.QueueFree();
+        }
+
+        _wallTestRoot = null;
     }
 
     private static void CountHorizonMeshes(Node root, ref int meshCount, ref int shadowCasters)

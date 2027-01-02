@@ -28,6 +28,10 @@ public partial class BandoMapColliders : Node3D
     private const string CarbonNormalPath = "res://Assets/Textures/carbon_weave_normal.png";
     private const string CarbonRoughnessPath = "res://Assets/Textures/carbon_weave_roughness.png";
 
+    private const string GravelAlbedoPath = "res://Assets/Textures/gravel_rally_albedo.png";
+    private const string GravelNormalPath = "res://Assets/Textures/gravel_rally_normal.png";
+    private const string GravelRoughnessPath = "res://Assets/Textures/gravel_rally_roughness.png";
+
     private readonly Dictionary<string, StandardMaterial3D> _pbrMaterialCache = new(StringComparer.OrdinalIgnoreCase);
 
     private Texture2D? _concreteAlbedo;
@@ -46,7 +50,12 @@ public partial class BandoMapColliders : Node3D
     private Texture2D? _carbonNormal;
     private Texture2D? _carbonRoughness;
 
+    private Texture2D? _gravelAlbedo;
+    private Texture2D? _gravelNormal;
+    private Texture2D? _gravelRoughness;
+
     private bool _texturesLoaded;
+    private PhysicsMaterial? _solidPhysicsMaterial;
 
     private const float SmallPropVisibilityRangeEndM = 115f;
 
@@ -93,9 +102,10 @@ public partial class BandoMapColliders : Node3D
                 if (!HasExistingStaticBody(meshInstance))
                 {
                     meshInstance.CreateTrimeshCollision();
-                    ConfigureCreatedStaticBody(meshInstance);
                     created++;
                 }
+
+                ConfigureCreatedStaticBody(meshInstance);
 
                 if (!childSkipPbr)
                 {
@@ -140,6 +150,7 @@ public partial class BandoMapColliders : Node3D
         || scenePath.Contains("prop_jersey_barrier", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("prop_hvac_unit", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("prop_industrial_tree", StringComparison.OrdinalIgnoreCase)
+        || scenePath.Contains("prop_rally_berm", StringComparison.OrdinalIgnoreCase)
         || scenePath.Contains("bando_horizon_ring", StringComparison.OrdinalIgnoreCase)
         || nodeName.StartsWith("Fence_", StringComparison.OrdinalIgnoreCase)
         || nodeName.StartsWith("Barrel_", StringComparison.OrdinalIgnoreCase)
@@ -279,6 +290,12 @@ public partial class BandoMapColliders : Node3D
                 metallic: 0.20f, roughness: 0.36f, normalScale: 0.85f,
                 uvScale: new Vector3(2.0f, 2.0f, 2.0f), worldTriplanar: false),
 
+            "GravelBerm" => BuildTriplanarPbr(
+                source, _gravelAlbedo, _gravelNormal, _gravelRoughness,
+                albedoTint: new Color(0.92f, 0.88f, 0.82f),
+                metallic: 0.0f, roughness: 0.92f, normalScale: 1.25f,
+                uvScale: new Vector3(0.18f, 0.18f, 0.18f), worldTriplanar: true),
+
             _ => null,
         };
 
@@ -369,6 +386,10 @@ public partial class BandoMapColliders : Node3D
         _carbonAlbedo = TryLoadTexture(CarbonAlbedoPath);
         _carbonNormal = TryLoadTexture(CarbonNormalPath);
         _carbonRoughness = TryLoadTexture(CarbonRoughnessPath);
+
+        _gravelAlbedo = TryLoadTexture(GravelAlbedoPath);
+        _gravelNormal = TryLoadTexture(GravelNormalPath);
+        _gravelRoughness = TryLoadTexture(GravelRoughnessPath);
     }
 
     private static Texture2D? TryLoadTexture(string path) =>
@@ -387,8 +408,14 @@ public partial class BandoMapColliders : Node3D
         return false;
     }
 
-    private static void ConfigureCreatedStaticBody(MeshInstance3D meshInstance)
+    private void ConfigureCreatedStaticBody(MeshInstance3D meshInstance)
     {
+        _solidPhysicsMaterial ??= new PhysicsMaterial
+        {
+            Friction = 0.70f,
+            Bounce = 0.20f,
+        };
+
         foreach (Node child in meshInstance.GetChildren())
         {
             if (child is not StaticBody3D body)
@@ -398,12 +425,23 @@ public partial class BandoMapColliders : Node3D
 
             body.CollisionLayer = 1;
             body.CollisionMask = 1;
+            body.PhysicsMaterialOverride ??= _solidPhysicsMaterial;
 
             foreach (Node shapeNode in body.GetChildren())
             {
-                if (shapeNode is CollisionShape3D { Shape: ConcavePolygonShape3D concave })
+                if (shapeNode is not CollisionShape3D collisionShape)
+                {
+                    continue;
+                }
+
+                if (collisionShape.Shape is ConcavePolygonShape3D concave)
                 {
                     concave.BackfaceCollision = true;
+                    concave.Margin = 0.02f;
+                }
+                else if (collisionShape.Shape is Shape3D shape)
+                {
+                    shape.Margin = 0.02f;
                 }
             }
         }

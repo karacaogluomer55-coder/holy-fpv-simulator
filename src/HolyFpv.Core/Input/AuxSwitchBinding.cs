@@ -56,4 +56,6 @@ public sealed record AuxBindings
     public AuxSwitchBinding Reset { get; init; } = new();
     public AuxSwitchBinding ModeAngle { get; init; } = new();
     public AuxSwitchBinding ModeHorizon { get; init; } = new();
+    public AuxSwitchBinding ModeAcroTrainer { get; init; } = new();
+    public AuxSwitchBinding Mode3D { get; init; } = new();
 }

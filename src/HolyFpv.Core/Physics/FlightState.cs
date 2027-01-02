@@ -25,6 +25,7 @@ public sealed record FlightState
     public bool IsTurtleActive { get; init; }
     public string? PreArmBlockedReason { get; init; }
     public FlightMode FlightMode { get; init; } = FlightMode.Acro;
+    public bool AirmodeEnabled { get; init; } = true;
 
     public float[] MotorEfficiency { get; init; } = [1f, 1f, 1f, 1f];
     public bool[] PropBent { get; init; } = new bool[4];

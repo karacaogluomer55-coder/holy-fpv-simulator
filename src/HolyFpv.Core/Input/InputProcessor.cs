@@ -158,12 +158,19 @@ public sealed class InputProcessor
 
     private static FlightMode? DecodeFlightMode(RawInputFrame frame, AuxBindings aux)
     {
+        bool mode3DEnabled = aux.Mode3D?.IsEnabled == true;
         bool angleEnabled = aux.ModeAngle?.IsEnabled == true;
         bool horizonEnabled = aux.ModeHorizon?.IsEnabled == true;
+        bool acroTrainerEnabled = aux.ModeAcroTrainer?.IsEnabled == true;
 
-        if (!angleEnabled && !horizonEnabled)
+        if (!mode3DEnabled && !angleEnabled && !horizonEnabled && !acroTrainerEnabled)
         {
             return null;
+        }
+
+        if (aux.Mode3D?.Evaluate(frame) == true)
+        {
+            return FlightMode.Inverted3D;
         }
 
         if (aux.ModeAngle?.Evaluate(frame) == true)
@@ -174,6 +181,11 @@ public sealed class InputProcessor
         if (aux.ModeHorizon?.Evaluate(frame) == true)
         {
             return FlightMode.Horizon;
+        }
+
+        if (aux.ModeAcroTrainer?.Evaluate(frame) == true)
+        {
+            return FlightMode.AcroTrainer;
         }
 
         return FlightMode.Acro;
@@ -232,8 +244,8 @@ public sealed class InputProcessor
         // Standard EdgeTX / OpenTX AETR USB HID joystick mapping (Mode 2):
         // Ch1 (0) = Roll (Ail), Ch2 (1) = Pitch (Ele, inverted so pull-back -> nose UP +1),
         // Ch3 (2) = Throttle (FullRange -1..+1 -> 0..1), Ch4 (3) = Yaw (Rud),
-        // Ch5 (4) = AUX1 Arm, Ch6 (5) = AUX2 3-pos Mode (-1 Acro / 0 Horizon / +1 Angle),
-        // Ch7 (6) = AUX3 Turtle, Ch8 (7) = AUX4 Reset.
+        // Ch5 (4) = AUX1 Arm, Ch6 (5) = AUX2 optional Mode switch (disabled by default so unmapped/neutral CH6 stays pure Acro),
+        // Ch7 (6) = AUX3 Turtle, Ch8 (7) = AUX4 Reset, Ch9 (8) = AUX5 optional 3D Mode (disabled by default).
         return new ControllerProfile
         {
             ProfileName = string.IsNullOrEmpty(deviceName) ? "FPV Radio (USB HID)" : deviceName,
@@ -248,8 +260,10 @@ public sealed class InputProcessor
             Aux = new AuxBindings
             {
                 Arm = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = true, Index = 4, RangeMin = 0.35f, RangeMax = 1.0f },
-                ModeAngle = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = true, Index = 5, RangeMin = 0.35f, RangeMax = 1.0f },
-                ModeHorizon = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = true, Index = 5, RangeMin = -0.35f, RangeMax = 0.35f },
+                ModeAngle = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = true, Index = 5, RangeMin = 0.35f, RangeMax = 1.0f },
+                ModeHorizon = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = true, Index = 5, RangeMin = -0.35f, RangeMax = 0.35f },
+                ModeAcroTrainer = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = true, Index = 5, RangeMin = -1.0f, RangeMax = -0.35f },
+                Mode3D = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = true, Index = 8, RangeMin = 0.35f, RangeMax = 1.0f },
                 Turtle = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = true, Index = 6, RangeMin = 0.35f, RangeMax = 1.0f },
                 Reset = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = true, Index = 7, RangeMin = 0.35f, RangeMax = 1.0f },
             },
@@ -279,6 +293,8 @@ public sealed class InputProcessor
                 Reset = new AuxSwitchBinding { IsEnabled = true, IsAnalogAxis = false, Index = 2 },
                 ModeAngle = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = false, Index = 10 },
                 ModeHorizon = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = false, Index = 4 },
+                ModeAcroTrainer = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = false, Index = 5 },
+                Mode3D = new AuxSwitchBinding { IsEnabled = false, IsAnalogAxis = false, Index = 6 },
             },
         };
     }

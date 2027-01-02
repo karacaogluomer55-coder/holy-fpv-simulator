@@ -34,6 +34,12 @@ public partial class GodotInputBridge : Node
     [Signal]
     public delegate void PauseToggleRequestedEventHandler();
 
+    [Signal]
+    public delegate void FlightModeChangedEventHandler(int flightMode);
+
+    [Signal]
+    public delegate void AirmodeToggleRequestedEventHandler();
+
     private const int RawAxisCount = 10;
     private const int RawButtonCount = 24;
     private const float UptiltStepDeg = 5f;
@@ -85,6 +91,16 @@ public partial class GodotInputBridge : Node
     public RawInputFrame LastRawFrame { get; private set; } = new();
 
     public StickCommand CurrentCommand { get; private set; } = StickCommand.Neutral;
+
+    public FlightMode SelectedFlightMode { get; private set; } = FlightMode.Acro;
+
+    public void SetFlightMode(FlightMode mode)
+    {
+        _keyboardFlightMode = mode;
+        SelectedFlightMode = mode;
+        _keyboardModeOverrideActive = true;
+        EmitSignal(SignalName.FlightModeChanged, (int)mode);
+    }
 
     public override void _Ready()
     {
@@ -157,8 +173,12 @@ public partial class GodotInputBridge : Node
                 break;
 
             case Key.Tab:
-                _keyboardFlightMode = CycleFlightMode(_keyboardFlightMode);
-                _keyboardModeOverrideActive = true;
+            case Key.M:
+                SetFlightMode(CycleFlightMode(_keyboardFlightMode));
+                break;
+
+            case Key.F2:
+                EmitSignal(SignalName.AirmodeToggleRequested);
                 break;
 
             case Key.C:
@@ -264,13 +284,16 @@ public partial class GodotInputBridge : Node
                 if (joyCmd.RequestedFlightMode.HasValue)
                 {
                     _keyboardFlightMode = joyCmd.RequestedFlightMode.Value;
+                    SelectedFlightMode = _keyboardFlightMode;
                     _keyboardModeOverrideActive = false;
+                    EmitSignal(SignalName.FlightModeChanged, (int)SelectedFlightMode);
                 }
             }
 
-            FlightMode? mode = _keyboardModeOverrideActive
+            FlightMode effectiveMode = _keyboardModeOverrideActive
                 ? _keyboardFlightMode
-                : joyCmd.RequestedFlightMode;
+                : (joyCmd.RequestedFlightMode ?? _keyboardFlightMode);
+            SelectedFlightMode = effectiveMode;
 
             bool turtle = joyCmd.TurtleSwitch || IsKeyDown(Key.F);
             bool arm = _joyArmXor ? !joyCmd.ArmSwitch : joyCmd.ArmSwitch;
@@ -280,7 +303,7 @@ public partial class GodotInputBridge : Node
                 ArmSwitch = arm,
                 TurtleSwitch = turtle,
                 ResetTriggered = mergedReset,
-                RequestedFlightMode = mode,
+                RequestedFlightMode = effectiveMode,
             };
             return CurrentCommand;
         }
@@ -297,6 +320,7 @@ public partial class GodotInputBridge : Node
             DeviceGuid = "kbm",
         };
 
+        SelectedFlightMode = _keyboardFlightMode;
         CurrentCommand = KbmMapper.Update(
             throttleUp: IsKeyDown(Key.W),
             throttleDown: IsKeyDown(Key.S),
@@ -543,8 +567,11 @@ public partial class GodotInputBridge : Node
 
     private static FlightMode CycleFlightMode(FlightMode current) => current switch
     {
-        FlightMode.Acro => FlightMode.Angle,
-        FlightMode.Angle => FlightMode.Horizon,
+        FlightMode.Acro => FlightMode.AcroTrainer,
+        FlightMode.AcroTrainer => FlightMode.Horizon,
+        FlightMode.Horizon => FlightMode.Angle,
+        FlightMode.Angle => FlightMode.Inverted3D,
+        FlightMode.Inverted3D => FlightMode.Acro,
         _ => FlightMode.Acro,
     };
 

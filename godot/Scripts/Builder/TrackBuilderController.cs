@@ -1309,8 +1309,14 @@ public partial class TrackBuilderController : Node3D
         return poleRoot;
     }
 
-    private static void GenerateTrimeshCollidersRecursive(Node root)
+    private static void GenerateTrimeshCollidersRecursive(Node root, PhysicsMaterial? sharedPhysicsMaterial = null)
     {
+        sharedPhysicsMaterial ??= new PhysicsMaterial
+        {
+            Friction = 0.70f,
+            Bounce = 0.20f,
+        };
+
         if (root is MeshInstance3D meshInstance && meshInstance.Mesh is not null)
         {
             bool hasBody = false;
@@ -1326,21 +1332,34 @@ public partial class TrackBuilderController : Node3D
             if (!hasBody)
             {
                 meshInstance.CreateTrimeshCollision();
-                foreach (Node child in meshInstance.GetChildren())
+            }
+
+            foreach (Node child in meshInstance.GetChildren())
+            {
+                if (child is not StaticBody3D body)
                 {
-                    if (child is not StaticBody3D body)
+                    continue;
+                }
+
+                body.CollisionLayer = 1;
+                body.CollisionMask = 1;
+                body.PhysicsMaterialOverride ??= sharedPhysicsMaterial;
+
+                foreach (Node shapeChild in body.GetChildren())
+                {
+                    if (shapeChild is not CollisionShape3D collisionShape)
                     {
                         continue;
                     }
 
-                    body.CollisionLayer = 1;
-                    body.CollisionMask = 1;
-                    foreach (Node shapeChild in body.GetChildren())
+                    if (collisionShape.Shape is ConcavePolygonShape3D concave)
                     {
-                        if (shapeChild is CollisionShape3D { Shape: ConcavePolygonShape3D concave })
-                        {
-                            concave.BackfaceCollision = true;
-                        }
+                        concave.BackfaceCollision = true;
+                        concave.Margin = 0.02f;
+                    }
+                    else if (collisionShape.Shape is Shape3D shape)
+                    {
+                        shape.Margin = 0.02f;
                     }
                 }
             }
@@ -1348,7 +1367,7 @@ public partial class TrackBuilderController : Node3D
 
         foreach (Node child in root.GetChildren())
         {
-            GenerateTrimeshCollidersRecursive(child);
+            GenerateTrimeshCollidersRecursive(child, sharedPhysicsMaterial);
         }
     }
 

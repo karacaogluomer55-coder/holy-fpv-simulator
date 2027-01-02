@@ -22,12 +22,24 @@ public partial class TuningPanel : Control
 {
     public event Action<QuadParameters>? PresetApplied;
     public event Action<SimGameplayOptions>? SimOptionsChanged;
+    public event Action<FlightMode>? FlightModeSelected;
     public event Action? Closed;
+
+    private static readonly (FlightMode Mode, string Tag)[] FlightModeChips =
+    [
+        (FlightMode.Acro, "ACRO"),
+        (FlightMode.AcroTrainer, "TRNR"),
+        (FlightMode.Horizon, "HRZN"),
+        (FlightMode.Angle, "ANGL"),
+        (FlightMode.Inverted3D, "3D"),
+    ];
 
     private PresetStore? _presetStore;
     private readonly List<QuadParameters> _presets = new();
     private QuadParameters _workingPreset = DronePresetCatalog.Freestyle5In6S;
     private SimGameplayOptions _simOptions = new(DamageEnabled: false, InfiniteBattery: true, RequireManualArm: false);
+    private FlightMode _activeFlightMode = FlightMode.Acro;
+    private string? _selectedHandlingPresetId;
 
     // Sidebar UI
     private VBoxContainer? _presetListContainer;
@@ -45,6 +57,15 @@ public partial class TuningPanel : Control
     private PanelContainer? _unrankedBanner;
 
     // Rates tab
+    private readonly List<(FlightHandlingPreset Preset, Button Btn)> _handlingPresetButtons = new();
+    private readonly List<(FlightMode Mode, Button Btn)> _flightModeButtons = new();
+    private Label? _handlingPresetDescLabel;
+    private CheckButton? _airmodeToggle;
+    private HSlider? _throttleMidSlider;
+    private Label? _throttleMidValueLabel;
+    private HSlider? _throttleExpoSlider;
+    private Label? _throttleExpoValueLabel;
+
     private Button? _actualRateChip;
     private Button? _bfRateChip;
     private VBoxContainer? _actualRatesBox;
@@ -81,6 +102,8 @@ public partial class TuningPanel : Control
 
     public SimGameplayOptions CurrentSimOptions => _simOptions;
 
+    public FlightMode ActiveFlightMode => _activeFlightMode;
+
     public IReadOnlyList<QuadParameters> AvailablePresets => _presets;
 
     public override void _Ready()
@@ -105,6 +128,34 @@ public partial class TuningPanel : Control
         _workingPreset = currentPreset;
         SyncControlsFromWorkingPreset();
         SyncSimOptionControls();
+    }
+
+    public void SetActiveFlightMode(FlightMode mode)
+    {
+        EnsureBuilt();
+        _activeFlightMode = mode;
+        SyncFlightModeButtons();
+    }
+
+    public void SetSelectedHandlingPresetId(string? presetId)
+    {
+        EnsureBuilt();
+        _selectedHandlingPresetId = presetId;
+        SyncHandlingPresetButtons();
+    }
+
+    public void SyncAirmode(bool enabled)
+    {
+        EnsureBuilt();
+        _workingPreset = _workingPreset with { AirmodeEnabled = enabled };
+        _suppressUiEvents = true;
+        if (_airmodeToggle is not null)
+        {
+            _airmodeToggle.ButtonPressed = enabled;
+            _airmodeToggle.Text = enabled ? "AIRMODE: ON" : "AIRMODE: OFF";
+        }
+
+        _suppressUiEvents = false;
     }
 
     public bool IsCurrentPresetRankedStock()
@@ -375,8 +426,63 @@ public partial class TuningPanel : Control
         _camTiltSlider!.Value = _workingPreset.CameraUptiltDeg;
         _camFovSlider!.Value = _workingPreset.CameraFovDeg;
 
+        if (_airmodeToggle is not null)
+        {
+            _airmodeToggle.ButtonPressed = _workingPreset.AirmodeEnabled;
+            _airmodeToggle.Text = _workingPreset.AirmodeEnabled ? "AIRMODE: ON" : "AIRMODE: OFF";
+        }
+
+        if (_throttleMidSlider is not null && _throttleMidValueLabel is not null)
+        {
+            float midPct = MathF.Round(Math.Clamp(_workingPreset.ThrottleMid, 0.15f, 0.70f) * 100f);
+            _throttleMidSlider.Value = midPct;
+            _throttleMidValueLabel.Text = string.Create(CultureInfo.InvariantCulture, $"{midPct:0}%");
+        }
+
+        if (_throttleExpoSlider is not null && _throttleExpoValueLabel is not null)
+        {
+            float expoPct = MathF.Round(Math.Clamp(_workingPreset.ThrottleExpo, 0f, 0.85f) * 100f);
+            _throttleExpoSlider.Value = expoPct;
+            _throttleExpoValueLabel.Text = string.Create(CultureInfo.InvariantCulture, $"{expoPct:0}%");
+        }
+
+        SyncHandlingPresetButtons();
+        SyncFlightModeButtons();
         UpdateSpecHeaderAndRankedBanner();
         _suppressUiEvents = false;
+    }
+
+    private void SyncHandlingPresetButtons()
+    {
+        foreach ((FlightHandlingPreset preset, Button btn) in _handlingPresetButtons)
+        {
+            bool selected = !string.IsNullOrWhiteSpace(_selectedHandlingPresetId)
+                && string.Equals(preset.Id, _selectedHandlingPresetId, StringComparison.OrdinalIgnoreCase);
+            BmwMotorsportStyle.ApplyChipSelectedStyle(btn, selected);
+        }
+
+        if (_handlingPresetDescLabel is not null)
+        {
+            FlightHandlingPreset? selectedPreset = FlightHandlingPresetCatalog.GetById(_selectedHandlingPresetId);
+            _handlingPresetDescLabel.Text = selectedPreset?.Description
+                ?? "Select a quick handling preset to apply tuned Actual rates, throttle curve, Airmode, and max angle.";
+        }
+    }
+
+    private void SyncFlightModeButtons()
+    {
+        foreach ((FlightMode mode, Button btn) in _flightModeButtons)
+        {
+            BmwMotorsportStyle.ApplyChipSelectedStyle(btn, mode == _activeFlightMode);
+        }
+    }
+
+    private void ApplyHandlingPreset(FlightHandlingPreset preset)
+    {
+        _selectedHandlingPresetId = preset.Id;
+        _workingPreset = preset.ApplyTo(_workingPreset);
+        SyncControlsFromWorkingPreset();
+        PresetApplied?.Invoke(_workingPreset);
     }
 
     private void SyncSimOptionControls()
@@ -602,6 +708,110 @@ public partial class TuningPanel : Control
     private Control BuildRatesTab()
     {
         var scroll = CreateTabScroll("RATES", out VBoxContainer col);
+
+        // Quick Handling Presets Bar
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("QUICK HANDLING PRESETS"));
+
+        var presetBarRow = new HBoxContainer();
+        presetBarRow.AddThemeConstantOverride("separation", 6);
+        col.AddChild(presetBarRow);
+
+        foreach (FlightHandlingPreset handling in FlightHandlingPresetCatalog.GetAll())
+        {
+            FlightHandlingPreset captured = handling;
+            string btnLabel = handling.Id switch
+            {
+                FlightHandlingPresetCatalog.CinematicSmoothId => "Cinematic",
+                FlightHandlingPresetCatalog.BeginnerTrainerId => "Beginner",
+                _ => handling.Name,
+            };
+            Button presetBtn = BmwMotorsportStyle.CreateSelectableChip(
+                btnLabel,
+                selected: false,
+                () => ApplyHandlingPreset(captured),
+                32f);
+            presetBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            presetBtn.AddThemeFontSizeOverride("font_size", 11);
+            _handlingPresetButtons.Add((handling, presetBtn));
+            presetBarRow.AddChild(presetBtn);
+        }
+
+        _handlingPresetDescLabel = BmwMotorsportStyle.CreateSubtleLabel(
+            "Select a quick handling preset to apply tuned Actual rates, throttle curve, Airmode, and max angle.",
+            11,
+            BmwMotorsportStyle.MutedText);
+        _handlingPresetDescLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(_handlingPresetDescLabel);
+
+        // Active Flight Mode + Airmode Row
+        var flightModeRow = new HBoxContainer();
+        flightModeRow.AddThemeConstantOverride("separation", 6);
+        col.AddChild(flightModeRow);
+
+        var fmLbl = BmwMotorsportStyle.CreateHeadingLabel("FLIGHT MODE", 12, BmwMotorsportStyle.BodyText);
+        fmLbl.CustomMinimumSize = new Vector2(110f, 0f);
+        flightModeRow.AddChild(fmLbl);
+
+        foreach ((FlightMode mode, string tag) in FlightModeChips)
+        {
+            FlightMode capturedMode = mode;
+            Button modeBtn = BmwMotorsportStyle.CreateSelectableChip(
+                tag,
+                mode == _activeFlightMode,
+                () =>
+                {
+                    _activeFlightMode = capturedMode;
+                    SyncFlightModeButtons();
+                    FlightModeSelected?.Invoke(capturedMode);
+                },
+                34f);
+            modeBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            modeBtn.AddThemeFontSizeOverride("font_size", 12);
+            _flightModeButtons.Add((mode, modeBtn));
+            flightModeRow.AddChild(modeBtn);
+        }
+
+        _airmodeToggle = new CheckButton
+        {
+            Text = "AIRMODE: ON",
+            ButtonPressed = true,
+            CustomMinimumSize = new Vector2(146f, 34f),
+        };
+        _airmodeToggle.AddThemeFontSizeOverride("font_size", 12);
+        _airmodeToggle.Toggled += pressed =>
+        {
+            _airmodeToggle.Text = pressed ? "AIRMODE: ON" : "AIRMODE: OFF";
+            if (_suppressUiEvents)
+            {
+                return;
+            }
+
+            MutatePreset(p => p with { AirmodeEnabled = pressed });
+        };
+        flightModeRow.AddChild(_airmodeToggle);
+
+        // Throttle Curve Sliders
+        col.AddChild(BmwMotorsportStyle.CreateSectionHeader("THROTTLE CURVE"));
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Throttle Mid",
+            15f,
+            70f,
+            1f,
+            "0",
+            v => MutatePreset(p => p with { ThrottleMid = v * 0.01f }),
+            out _throttleMidSlider,
+            out _throttleMidValueLabel,
+            valueSuffix: "%"));
+        col.AddChild(BmwMotorsportStyle.CreateLabeledSlider(
+            "Throttle Expo",
+            0f,
+            85f,
+            1f,
+            "0",
+            v => MutatePreset(p => p with { ThrottleExpo = v * 0.01f }),
+            out _throttleExpoSlider,
+            out _throttleExpoValueLabel,
+            valueSuffix: "%"));
 
         var modeRow = new HBoxContainer();
         modeRow.AddThemeConstantOverride("separation", 8);

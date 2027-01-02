@@ -122,8 +122,20 @@ public static class OsdFormatter
     public static string FormatFlightModeTag(FlightMode mode) => mode switch
     {
         FlightMode.Acro => "ACRO",
-        FlightMode.Angle => "ANGL",
+        FlightMode.AcroTrainer => "TRNR",
         FlightMode.Horizon => "HRZN",
+        FlightMode.Angle => "ANGL",
+        FlightMode.Inverted3D => "3D",
+        _ => "ACRO",
+    };
+
+    public static string FormatFlightModeName(FlightMode mode) => mode switch
+    {
+        FlightMode.Acro => "ACRO",
+        FlightMode.AcroTrainer => "ACRO TRAINER",
+        FlightMode.Horizon => "HORIZON",
+        FlightMode.Angle => "ANGLE",
+        FlightMode.Inverted3D => "3D INVERTED",
         _ => "ACRO",
     };
 

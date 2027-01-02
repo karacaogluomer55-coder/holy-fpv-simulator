@@ -63,6 +63,44 @@ public sealed record RateProfile
         return ComputeDegPerSec(stickNormalized, axis) * DegToRad;
     }
 
+    /// <summary>
+    /// Applies a Betaflight-style cubic throttle expo curve centered around <paramref name="throttleMid"/>.
+    /// Guarantees monotonic mapping in [0, 1] with exact endpoints (0 -&gt; 0, 1 -&gt; 1) and softened
+    /// slope around <paramref name="throttleMid"/> when <paramref name="throttleExpo"/> &gt; 0.
+    /// </summary>
+    public static float ApplyThrottleCurve(float rawThrottle, float throttleMid, float throttleExpo)
+    {
+        if (!float.IsFinite(rawThrottle))
+        {
+            return 0f;
+        }
+
+        float t = Math.Clamp(rawThrottle, 0f, 1f);
+        float mid = float.IsFinite(throttleMid) ? Math.Clamp(throttleMid, 0f, 1f) : 0.5f;
+        float expo = float.IsFinite(throttleExpo) ? Math.Clamp(throttleExpo, 0f, 1f) : 0f;
+
+        if (expo <= 0f || t <= 0f || t >= 1f)
+        {
+            return t;
+        }
+
+        float delta = t - mid;
+        if (MathF.Abs(delta) < 1e-7f)
+        {
+            return mid;
+        }
+
+        float span = delta > 0f ? (1f - mid) : mid;
+        if (span <= 1e-6f)
+        {
+            return t;
+        }
+
+        float u = delta / span;
+        float curved = mid + (span * (((1f - expo) * u) + (expo * u * u * u)));
+        return Math.Clamp(curved, 0f, 1f);
+    }
+
     private ActualAxisRates GetActualAxis(ControlAxis axis) => axis switch
     {
         ControlAxis.Roll => ActualRoll,

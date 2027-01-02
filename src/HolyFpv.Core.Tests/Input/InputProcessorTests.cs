@@ -54,8 +54,10 @@ public sealed class InputProcessorTests
             Assert.Equal(0f, profile.RollAxis.Deadzone, precision: 4);
             Assert.True(profile.Aux.Arm.IsEnabled);
             Assert.True(profile.Aux.Arm.IsAnalogAxis);
-            Assert.True(profile.Aux.ModeAngle.IsEnabled);
-            Assert.True(profile.Aux.ModeHorizon.IsEnabled);
+            Assert.False(profile.Aux.ModeAngle.IsEnabled);
+            Assert.False(profile.Aux.ModeHorizon.IsEnabled);
+            Assert.False(profile.Aux.ModeAcroTrainer.IsEnabled);
+            Assert.False(profile.Aux.Mode3D.IsEnabled);
             Assert.True(profile.Aux.Turtle.IsEnabled);
         }
     }
@@ -152,14 +154,44 @@ public sealed class InputProcessorTests
         Assert.Equal(0f, cmd.Throttle);
     }
 
-    [Fact]
-    public void FpvRadio_AnalogAuxThreePosAxis_SelectsAcroHorizonAngleCorrectly()
+    [Theory]
+    [InlineData("RadioMaster Boxer")]
+    [InlineData("EdgeTX USB Joystick")]
+    [InlineData("TBS Tango 2 HID")]
+    public void AutoDetectedFpvRadio_WithNeutralZeroAxes_NeverForcesHorizonOrAngle(string deviceName)
     {
-        ControllerProfile profile = _processor.DetectDefaultProfile("RadioMaster TX16S EdgeTX");
+        ControllerProfile profile = _processor.DetectDefaultProfile(deviceName);
+
+        // Neutral / unmapped CH6..CH9 at 0.0 must NEVER silently force Horizon or Angle
+        StickCommand neutralCmd = _processor.Process(
+            new RawInputFrame { Axes = [0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f] },
+            profile);
+
+        Assert.Null(neutralCmd.RequestedFlightMode);
+        Assert.False(profile.Aux.ModeAngle.IsEnabled);
+        Assert.False(profile.Aux.ModeHorizon.IsEnabled);
+        Assert.False(profile.Aux.ModeAcroTrainer.IsEnabled);
+        Assert.False(profile.Aux.Mode3D.IsEnabled);
+    }
+
+    [Fact]
+    public void FpvRadio_AnalogAuxThreePosAxis_SelectsAcroTrainerHorizonAngle3D_WhenExplicitlyEnabled()
+    {
+        ControllerProfile baseProfile = _processor.DetectDefaultProfile("RadioMaster TX16S EdgeTX");
+        ControllerProfile profile = baseProfile with
+        {
+            Aux = baseProfile.Aux with
+            {
+                ModeAngle = baseProfile.Aux.ModeAngle with { IsEnabled = true },
+                ModeHorizon = baseProfile.Aux.ModeHorizon with { IsEnabled = true },
+                ModeAcroTrainer = baseProfile.Aux.ModeAcroTrainer with { IsEnabled = true, Index = 8, RangeMin = 0.35f, RangeMax = 1.0f },
+                Mode3D = baseProfile.Aux.Mode3D with { IsEnabled = true, Index = 9, RangeMin = 0.35f, RangeMax = 1.0f },
+            },
+        };
 
         // Ch5 (idx 4) = Arm, Ch6 (idx 5) = 3-pos Flight Mode (-1 Acro, 0 Horizon, +1 Angle), Ch7 (idx 6) = Turtle
         StickCommand acroCmd = _processor.Process(
-            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, -1f, -1f, -1f] },
+            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, -1f, -1f, -1f, -1f, -1f] },
             profile);
         Assert.True(acroCmd.ArmSwitch);
         Assert.False(acroCmd.TurtleSwitch);
@@ -167,17 +199,27 @@ public sealed class InputProcessorTests
         Assert.Equal(0f, acroCmd.Throttle, precision: 4);
 
         StickCommand horizonCmd = _processor.Process(
-            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, 0f, -1f, -1f] },
+            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, 0f, -1f, -1f, -1f, -1f] },
             profile);
         Assert.Equal(FlightMode.Horizon, horizonCmd.RequestedFlightMode);
 
         StickCommand angleCmd = _processor.Process(
-            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, -1f, 1f, 1f, 1f] },
+            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, -1f, 1f, 1f, 1f, -1f, -1f] },
             profile);
         Assert.False(angleCmd.ArmSwitch);
         Assert.True(angleCmd.TurtleSwitch);
         Assert.True(angleCmd.ResetTriggered);
         Assert.Equal(FlightMode.Angle, angleCmd.RequestedFlightMode);
+
+        StickCommand trainerCmd = _processor.Process(
+            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, -1f, -1f, -1f, 1f, -1f] },
+            profile);
+        Assert.Equal(FlightMode.AcroTrainer, trainerCmd.RequestedFlightMode);
+
+        StickCommand mode3DCmd = _processor.Process(
+            new RawInputFrame { Axes = [0f, 0f, -1f, 0f, 1f, 1f, -1f, -1f, 1f, 1f] },
+            profile);
+        Assert.Equal(FlightMode.Inverted3D, mode3DCmd.RequestedFlightMode);
     }
 
     [Fact]
