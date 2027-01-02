@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using Godot;
 using HolyFpv.Core.Builder;
+using HolyFpv.Core.Components;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
@@ -88,25 +89,26 @@ public partial class MainController : Node3D
     private bool _freestyleGatesVisible = true;
     private bool _initialized;
 
-    // --verify-visual live Forward+ GPU v3.2.0 6-screenshot & 4-tier Vega 8 FPS benchmark harness
+    // --verify-visual live Forward+ GPU v4.0.0 6-screenshot & 4-tier Vega 8 FPS benchmark harness
     private enum VisualVerifyStage
     {
         Inactive = 0,
-        PlaySetupSettle = 1,
-        TuningSettle = 2,
-        BenchMedium = 3,
-        BenchHighNative = 4,
-        BenchHighFsr80 = 5,
-        BenchUltra = 6,
-        BandoOverpassGroundSettle = 7,
-        BandoWaterTowerRallySettle = 8,
-        AnalogGoggleAcroAirSettle = 9,
-        PauseQuickModesSettle = 10,
+        DroneCloseup5InSettle = 1,
+        WorkbenchUiSettle = 2,
+        LongRange7InCloseupSettle = 3,
+        BenchMedium = 4,
+        BenchHighNative = 5,
+        BenchHighFsr80 = 6,
+        BenchUltra = 7,
+        BandoOverpassGroundSettle = 8,
+        BandoWaterTowerRallySettle = 9,
+        AnalogGoggleMegaFactorySettle = 10,
         Done = 11,
     }
 
     private VisualVerifyStage _verifyStage = VisualVerifyStage.Inactive;
     private string _verifyScreenshotDir = string.Empty;
+    private bool _verifyCameraLocked;
     private int _verifyFrameCounter;
     private double _verifyElapsedSec;
     private ulong _verifyLastTickUsec;
@@ -672,6 +674,11 @@ public partial class MainController : Node3D
         _tuningPanel!.OpenWith(_activePreset, _simOptions);
         _tuningPanel.SetActiveFlightMode(_drone!.InputBridge.SelectedFlightMode);
         _tuningPanel.SetSelectedHandlingPresetId(_activeHandlingPresetId);
+        if (_subPanelReturnState == GameScreenState.MainMenu)
+        {
+            UpdateOrbitMenuCamera(0f);
+        }
+
         SyncScreenVisibility();
     }
 
@@ -903,9 +910,10 @@ public partial class MainController : Node3D
 
     private void CloseSubPanel()
     {
-        if (_currentState == GameScreenState.Tuning)
+        if (_currentState == GameScreenState.Tuning && _tuningPanel is not null)
         {
-            _tuningPanel?.SaveCurrentChanges();
+            _tuningPanel.SaveCurrentChanges();
+            ApplyActivePreset(_tuningPanel.ActivePreset);
         }
         else if (_currentState == GameScreenState.Settings)
         {
@@ -915,6 +923,7 @@ public partial class MainController : Node3D
         if (_subPanelReturnState == GameScreenState.MainMenu)
         {
             _currentState = GameScreenState.MainMenu;
+            UpdateOrbitMenuCamera(0f);
             RefreshMainMenuStatus();
         }
         else
@@ -1156,24 +1165,37 @@ public partial class MainController : Node3D
 
     private void UpdateOrbitMenuCamera(float dt)
     {
-        if (_orbitMenuCamera is null)
+        if (_orbitMenuCamera is null || _verifyCameraLocked)
         {
             return;
         }
 
-        _orbitAngle = Mathf.PosMod(_orbitAngle + (dt * 0.22f), Mathf.Tau);
-        Vector3 droneCenter = _spawnTransform.Origin + new Vector3(0f, 0.08f, 0f);
-        const float radius = 1.65f;
+        bool isWorkbenchPreview = _currentState == GameScreenState.Tuning
+            && _subPanelReturnState == GameScreenState.MainMenu;
+
+        float orbitSpeed = isWorkbenchPreview ? 0.16f : 0.22f;
+        _orbitAngle = Mathf.PosMod(_orbitAngle + (dt * orbitSpeed), Mathf.Tau);
+
+        Vector3 droneCenter = _spawnTransform.Origin + new Vector3(0f, isWorkbenchPreview ? 0.04f : 0.08f, 0f);
+        float radius = isWorkbenchPreview ? 0.56f : 1.65f;
+        float camHeight = isWorkbenchPreview
+            ? 0.21f + (0.03f * MathF.Sin(_orbitAngle * 1.5f))
+            : 0.55f + (0.08f * MathF.Sin(_orbitAngle * 1.5f));
         Vector3 camPos = droneCenter + new Vector3(
             MathF.Sin(_orbitAngle) * radius,
-            0.55f + (0.08f * MathF.Sin(_orbitAngle * 1.5f)),
+            camHeight,
             MathF.Cos(_orbitAngle) * radius);
 
-        // Offset look target slightly to camera-left so the drone frames cleanly in the right 60% beside the left menu
-        Vector3 toCam = (camPos - droneCenter).Normalized();
-        Vector3 right = Vector3.Up.Cross(toCam).Normalized();
-        Vector3 lookTarget = droneCenter - (right * 0.34f);
+        // Offset look target slightly to camera-left on Main Menu so the drone frames cleanly in the right 60% beside the left menu
+        Vector3 lookTarget = droneCenter;
+        if (!isWorkbenchPreview)
+        {
+            Vector3 toCam = (camPos - droneCenter).Normalized();
+            Vector3 right = Vector3.Up.Cross(toCam).Normalized();
+            lookTarget = droneCenter - (right * 0.34f);
+        }
 
+        _orbitMenuCamera.Fov = isWorkbenchPreview ? 46f : 54f;
         _orbitMenuCamera.LookAtFromPosition(camPos, lookTarget, Vector3.Up);
     }
 
@@ -1360,11 +1382,15 @@ public partial class MainController : Node3D
             {
                 Name = "OrbitMenuCamera",
                 Fov = 54f,
-                Near = 0.05f,
+                Near = 0.02f,
                 Far = 600f,
                 ProcessMode = ProcessModeEnum.Always,
             };
             AddChild(_orbitMenuCamera);
+        }
+        else
+        {
+            _orbitMenuCamera.Near = 0.02f;
         }
 
         // 4. Betaflight OSD Layer (Layer = 5, above FpvLensLayer = 1)
@@ -1494,6 +1520,10 @@ public partial class MainController : Node3D
                 RefreshMainMenuStatus();
             }
         };
+        _tuningPanel.LivePreviewRequested += previewQuad =>
+        {
+            _drone!.ApplyPreset(previewQuad);
+        };
         _tuningPanel.FlightModeSelected += mode => _drone.InputBridge.SetFlightMode(mode);
         _tuningPanel.SimOptionsChanged += opts =>
         {
@@ -1553,7 +1583,7 @@ public partial class MainController : Node3D
     private void BeginVisualVerification()
     {
         string projectDir = ProjectSettings.GlobalizePath("res://").TrimEnd('/', '\\');
-        _verifyScreenshotDir = Path.GetFullPath(Path.Combine(projectDir, "..", ".superpowers", "sdd", "holy-fpv-v32", "screenshots"));
+        _verifyScreenshotDir = Path.GetFullPath(Path.Combine(projectDir, "..", ".superpowers", "sdd", "holy-fpv-v40", "screenshots"));
         Directory.CreateDirectory(_verifyScreenshotDir);
         try
         {
@@ -1567,7 +1597,7 @@ public partial class MainController : Node3D
         if (!headless)
         {
             DisplayServer.WindowSetSize(new Vector2I(1280, 720));
-            DisplayServer.WindowSetTitle("HOLY FPV v3.2.0 — Live GPU Visual QA & Vega 8 Benchmark");
+            DisplayServer.WindowSetTitle("HOLY FPV v4.0.0 — Live GPU Visual QA & Vega 8 Benchmark");
         }
 
         RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
@@ -1595,15 +1625,41 @@ public partial class MainController : Node3D
         string adapterName = RenderingServer.GetVideoAdapterName();
         string adapterVendor = RenderingServer.GetVideoAdapterVendor();
         Vector2I winSize = headless ? new Vector2I(1280, 720) : DisplayServer.WindowGetSize();
-        GD.Print($"[VERIFY-VISUAL] Starting v3.2.0 6-screenshot QA & 4-tier Vega 8 FPS benchmark on GPU=\"{adapterName}\" Vendor=\"{adapterVendor}\" ({winSize.X}x{winSize.Y}) VSync={DisplayServer.WindowGetVsyncMode()}");
+        GD.Print($"[VERIFY-VISUAL] Starting v4.0.0 6-screenshot QA & 4-tier Vega 8 FPS benchmark on GPU=\"{adapterName}\" Vendor=\"{adapterVendor}\" ({winSize.X}x{winSize.Y}) VSync={DisplayServer.WindowGetVsyncMode()}");
 
-        _orbitAngle = 0.65f;
-        ReturnToMainMenu();
-        UpdateOrbitMenuCamera(0f);
-        OpenPlaySetup();
-        _verifyStage = VisualVerifyStage.PlaySetupSettle;
-        _verifyFrameCounter = 0;
+        SetupDroneCloseupStage(
+            DronePresetCatalog.Freestyle5In6S,
+            localCamOffset: new Vector3(-0.32f, 0.19f, -0.31f),
+            localLookTarget: new Vector3(0f, 0.015f, 0f),
+            fovDeg: 42f,
+            nextStage: VisualVerifyStage.DroneCloseup5InSettle);
         ResetVerifyBenchAccumulators();
+    }
+
+    private void SetupDroneCloseupStage(
+        QuadParameters preset,
+        Vector3 localCamOffset,
+        Vector3 localLookTarget,
+        float fovDeg,
+        VisualVerifyStage nextStage)
+    {
+        _verifyCameraLocked = false;
+        ReturnToMainMenu();
+        ApplyActivePreset(preset);
+        _drone!.ResetToSpawn(_spawnTransform);
+        _menuLayer!.Visible = false;
+        _osdLayer!.Visible = false;
+
+        _verifyCameraLocked = true;
+        _orbitMenuCamera!.Fov = fovDeg;
+        _orbitMenuCamera.Near = 0.02f;
+        _orbitMenuCamera.Current = true;
+        Vector3 worldCamPos = _spawnTransform * localCamOffset;
+        Vector3 worldLookTarget = _spawnTransform * localLookTarget;
+        _orbitMenuCamera.LookAtFromPosition(worldCamPos, worldLookTarget, Vector3.Up);
+
+        _verifyStage = nextStage;
+        _verifyFrameCounter = 0;
     }
 
     private void ResetVerifyBenchAccumulators()
@@ -1714,27 +1770,65 @@ public partial class MainController : Node3D
 
         switch (_verifyStage)
         {
-            case VisualVerifyStage.PlaySetupSettle:
+            case VisualVerifyStage.DroneCloseup5InSettle:
             {
                 _verifyFrameCounter++;
                 if (_verifyFrameCounter >= 24)
                 {
-                    CaptureScreenshot("v32_01_play_setup_modes.png");
+                    CaptureScreenshot("v40_01_drone_closeup_hardware.png");
+
+                    _verifyCameraLocked = false;
+                    _menuLayer!.Visible = true;
+                    _orbitAngle = 0.65f;
                     ReturnToMainMenu();
                     OpenTuning();
-                    _verifyStage = VisualVerifyStage.TuningSettle;
+                    _tuningPanel!.SelectTab(0);
+                    _tuningPanel.ApplyWorkbenchBuild(new DroneBuildSpec
+                    {
+                        FrameId = DroneComponentCatalog.FrameFreestyle5InId,
+                        StackId = DroneComponentCatalog.StackH765ARaceId,
+                        MotorId = DroneComponentCatalog.Motor22072450KvId,
+                        PropId = DroneComponentCatalog.Prop51493BRaceId,
+                        BatteryId = DroneComponentCatalog.Battery6S1300Id,
+                        CameraVtxId = DroneComponentCatalog.CamHdActionId,
+                    }, applyCameraDefaults: true);
+
+                    _verifyStage = VisualVerifyStage.WorkbenchUiSettle;
                     _verifyFrameCounter = 0;
                 }
 
                 break;
             }
 
-            case VisualVerifyStage.TuningSettle:
+            case VisualVerifyStage.WorkbenchUiSettle:
             {
                 _verifyFrameCounter++;
-                if (_verifyFrameCounter >= 20)
+                if (_verifyFrameCounter >= 22)
                 {
-                    CaptureScreenshot("v32_02_tuning_presets_throttle.png");
+                    CaptureScreenshot("v40_02_drone_workbench_ui.png");
+
+                    SetupDroneCloseupStage(
+                        DronePresetCatalog.LongRange7In6S,
+                        localCamOffset: new Vector3(-0.42f, 0.24f, -0.40f),
+                        localLookTarget: new Vector3(0f, 0.020f, 0f),
+                        fovDeg: 42f,
+                        nextStage: VisualVerifyStage.LongRange7InCloseupSettle);
+                }
+
+                break;
+            }
+
+            case VisualVerifyStage.LongRange7InCloseupSettle:
+            {
+                _verifyFrameCounter++;
+                if (_verifyFrameCounter >= 24)
+                {
+                    CaptureScreenshot("v40_03_longrange_7in_closeup.png");
+
+                    _verifyCameraLocked = false;
+                    _menuLayer!.Visible = true;
+                    _orbitMenuCamera!.Fov = 54f;
+                    ApplyActivePreset(DronePresetCatalog.Freestyle5In6S);
                     StartFlightBenchmarkTier(GraphicsQualityPreset.Medium, RenderScaleMode.Native100, VisualVerifyStage.BenchMedium);
                 }
 
@@ -1793,8 +1887,8 @@ public partial class MainController : Node3D
                     double draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
                     GD.Print(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[VERIFY-VISUAL] v32_03 Bando Overpass & Anti-Tiling Ground: DrawCalls={draws:F0}"));
-                    CaptureScreenshot("v32_03_bando_overpass_ground.png");
+                        $"[VERIFY-VISUAL] v40_04 Bando Overpass & Anti-Tiling Ground: DrawCalls={draws:F0}"));
+                    CaptureScreenshot("v40_04_bando_overpass_ground.png");
                     SetupBandoWaterTowerRallyStage();
                 }
 
@@ -1809,15 +1903,15 @@ public partial class MainController : Node3D
                     double draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
                     GD.Print(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[VERIFY-VISUAL] v32_04 Bando Water Tower, Dock Ramp & Rally Berm: DrawCalls={draws:F0}"));
-                    CaptureScreenshot("v32_04_bando_water_tower_rally.png");
+                        $"[VERIFY-VISUAL] v40_05 Bando Water Tower, Dock Ramp & Rally Berm: DrawCalls={draws:F0}"));
+                    CaptureScreenshot("v40_05_bando_water_tower_rally.png");
                     SetupAnalogGoggleAcroAirStage();
                 }
 
                 break;
             }
 
-            case VisualVerifyStage.AnalogGoggleAcroAirSettle:
+            case VisualVerifyStage.AnalogGoggleMegaFactorySettle:
             {
                 _verifyFrameCounter++;
                 if (_verifyFrameCounter >= 32)
@@ -1825,22 +1919,11 @@ public partial class MainController : Node3D
                     VtxSignalState vtx = _drone!.RefreshVtxSignalNow(0.05f);
                     GD.Print(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"[VERIFY-VISUAL] v32_05 Analog 4:3 Mega-Factory ACRO·AIR: RSSI={vtx.RssiPercent:F1}% LQ={vtx.LinkQualityPercent:F1}% Mah={_osd!.MahDrawn:F1} MarginL={_osd.SafeMarginLeft:F0}px"));
-                    CaptureScreenshot("v32_05_analog_goggle_acro_air.png");
-                    SetupPauseQuickModesStage();
-                }
-
-                break;
-            }
-
-            case VisualVerifyStage.PauseQuickModesSettle:
-            {
-                _verifyFrameCounter++;
-                if (_verifyFrameCounter >= 20)
-                {
-                    CaptureScreenshot("v32_06_pause_quick_modes.png");
+                        $"[VERIFY-VISUAL] v40_06 Analog 4:3 Mega-Factory ACRO·AIR: RSSI={vtx.RssiPercent:F1}% LQ={vtx.LinkQualityPercent:F1}% Mah={_osd!.MahDrawn:F1} MarginL={_osd.SafeMarginLeft:F0}px"));
+                    CaptureScreenshot("v40_06_analog_goggle_megafactory.png");
+                    _drone.InputBridge.SetSyntheticOverride(null);
                     _verifyStage = VisualVerifyStage.Done;
-                    GD.Print($"[VERIFY-VISUAL] COMPLETE — 6 v3.2.0 screenshots & 4-tier Vega 8 benchmarks saved to \"{_verifyScreenshotDir}\"");
+                    GD.Print($"[VERIFY-VISUAL] COMPLETE — 6 v4.0.0 screenshots & 4-tier Vega 8 benchmarks saved to \"{_verifyScreenshotDir}\"");
                     GetTree().Quit(0);
                 }
 
@@ -1894,6 +1977,7 @@ public partial class MainController : Node3D
         ApplyVideoSettings(VideoFeedMode.DigitalHd, 1.0f);
         _drone!.CameraRig.AnalogGoggleMaskEnabled = false;
         _osd!.SetVideoPresentation(VideoFeedMode.DigitalHd, goggleMaskEnabled: false);
+        SetAirmodeEnabled(true, showToast: false);
         _drone.InputBridge.SetFlightMode(FlightMode.Acro);
         StartFreestyle();
         _osd.Verbosity = OsdVerbosity.Minimal;
@@ -1955,6 +2039,7 @@ public partial class MainController : Node3D
         ApplyVideoSettings(VideoFeedMode.DigitalHd, 1.0f);
         _drone!.CameraRig.AnalogGoggleMaskEnabled = false;
         _osd!.SetVideoPresentation(VideoFeedMode.DigitalHd, goggleMaskEnabled: false);
+        SetAirmodeEnabled(true, showToast: false);
         _drone.InputBridge.SetFlightMode(FlightMode.Acro);
         StartFreestyle();
         _osd.Verbosity = OsdVerbosity.Minimal;
@@ -2079,18 +2164,7 @@ public partial class MainController : Node3D
             _drone.RefreshVtxSignalNow(0.05f);
         }
 
-        _verifyStage = VisualVerifyStage.AnalogGoggleAcroAirSettle;
-        _verifyFrameCounter = 0;
-    }
-
-    private void SetupPauseQuickModesStage()
-    {
-        _drone!.InputBridge.SetSyntheticOverride(null);
-        _osd?.ShowToast(string.Empty, 0.01f);
-        PauseFlight();
-        _pauseMenu!.SetActiveFlightMode(FlightMode.Acro, _activePreset.AirmodeEnabled);
-
-        _verifyStage = VisualVerifyStage.PauseQuickModesSettle;
+        _verifyStage = VisualVerifyStage.AnalogGoggleMegaFactorySettle;
         _verifyFrameCounter = 0;
     }
 

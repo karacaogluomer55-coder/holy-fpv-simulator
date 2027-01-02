@@ -23,10 +23,10 @@ public sealed class PresetStoreTests : IDisposable
     }
 
     [Fact]
-    public void Catalog_ExposesExactThreeStockPresets_WithSpecifiedSpecs()
+    public void Catalog_ExposesExactFourStockPresets_WithSpecifiedSpecs()
     {
         var all = DronePresetCatalog.GetAllStock();
-        Assert.Equal(3, all.Count);
+        Assert.Equal(4, all.Count);
 
         var freestyle = DronePresetCatalog.GetStockById("freestyle_5in_6s");
         Assert.NotNull(freestyle);
@@ -75,15 +75,30 @@ public sealed class PresetStoreTests : IDisposable
         Assert.Equal(15f, cinewhoop.CameraUptiltDeg, precision: 2);
         Assert.Equal(110f, cinewhoop.CameraFovDeg, precision: 2);
         Assert.InRange(cinewhoop.ThrustToWeightRatio, 5.0f, 5.2f);
+        Assert.NotNull(cinewhoop.BuildSpec);
+
+        var longRange = DronePresetCatalog.GetStockById("longrange_7in_6s");
+        Assert.NotNull(longRange);
+        Assert.Equal("7\" Long-Range 6S", longRange.Name);
+        Assert.True(longRange.IsStock);
+        Assert.Equal(0.783f, longRange.MassKg, precision: 4);
+        Assert.Equal(14.5f, longRange.MaxThrustPerMotorN, precision: 4);
+        Assert.Equal(0.162f, longRange.ArmLengthM, precision: 4);
+        Assert.Equal(6, longRange.CellCount);
+        Assert.Equal(2600f, longRange.BatteryCapacityMah, precision: 2);
+        Assert.Equal(1300f, longRange.MotorKv, precision: 1);
+        Assert.Equal(7.0f, longRange.PropDiameterInches, precision: 2);
+        Assert.InRange(longRange.ThrustToWeightRatio, 7.2f, 7.8f);
+        Assert.NotNull(longRange.BuildSpec);
     }
 
     [Fact]
-    public void ListAll_WhenDirectoryDoesNotExist_ReturnsThreeStockPresets()
+    public void ListAll_WhenDirectoryDoesNotExist_ReturnsFourStockPresets()
     {
         var store = new PresetStore(_tempDir);
         var presets = store.ListAll();
 
-        Assert.Equal(3, presets.Count);
+        Assert.Equal(4, presets.Count);
         Assert.All(presets, p => Assert.True(p.IsStock));
     }
 
@@ -122,7 +137,7 @@ public sealed class PresetStoreTests : IDisposable
         // Reload via fresh store instance to prove disk JSON persistence
         var reloadedStore = new PresetStore(_tempDir);
         var all = reloadedStore.ListAll();
-        Assert.Equal(4, all.Count);
+        Assert.Equal(5, all.Count);
 
         var loaded = Assert.Single(all, p => p.Id == "my_bando_basher");
         Assert.Equal("My Bando Basher", loaded.Name);
@@ -281,10 +296,11 @@ public sealed class PresetStoreTests : IDisposable
         File.WriteAllText(Path.Combine(_tempDir, "corrupt_preset.json"), "{ \"Id\": \"broken\", \"MassKg\": ");
 
         var all = new PresetStore(_tempDir).ListAll();
-        Assert.Equal(4, all.Count);
+        Assert.Equal(5, all.Count);
         Assert.Contains(all, p => p.Id == "freestyle_5in_6s" && p.IsStock);
         Assert.Contains(all, p => p.Id == "race_5in_6s" && p.IsStock);
         Assert.Contains(all, p => p.Id == "cinewhoop_35in_4s" && p.IsStock);
+        Assert.Contains(all, p => p.Id == "longrange_7in_6s" && p.IsStock);
         Assert.Contains(all, p => p.Id == "valid_custom" && !p.IsStock);
     }
 }

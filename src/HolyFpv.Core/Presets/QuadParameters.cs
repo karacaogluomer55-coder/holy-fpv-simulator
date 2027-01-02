@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json.Serialization;
+using HolyFpv.Core.Components;
 using HolyFpv.Core.Physics;
 
 namespace HolyFpv.Core.Presets;
@@ -43,6 +44,10 @@ public sealed record QuadParameters
 
     public float WeightScale { get; init; } = 1.0f;
     public float ThrustScale { get; init; } = 1.0f;
+
+    public DroneBuildSpec? BuildSpec { get; init; }
+    public float MotorKv { get; init; } = 1950f;
+    public float PropDiameterInches { get; init; } = 5.1f;
 
     [JsonIgnore]
     public float EffectiveMassKg => MassKg * WeightScale;

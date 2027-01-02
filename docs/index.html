@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HOLY FPV v3.2: 480 Hz FPV Freestyle and Racing Simulator</title>
-  <meta name="description" content="Open-source 480 Hz FPV freestyle and racing simulator on Godot 4.8 Forward+ Vulkan with Pure Acro, 5 flight modes, 5 handling presets, 45 m/s swept wall anti-tunneling, 4-zone anti-tiled PBR ground, and 31 Blender 5.3 industrial assets.">
-  <meta property="og:title" content="HOLY FPV v3.2: 480 Hz FPV Simulator">
-  <meta property="og:description" content="Open-source Godot 4.8 Forward+ Vulkan FPV simulator with Pure Acro, 5 flight modes, 5 handling presets, 45 m/s wall anti-tunneling, anti-tiled 4-zone ground, water tower, overpass, and rally berm.">
-  <meta property="og:image" content="screenshots/v32_04_bando_water_tower_rally.png">
+  <title>HOLY FPV v4.0: Modular 3D Drone Workbench &amp; 480 Hz FPV Simulator</title>
+  <meta name="description" content="Open-source 480 Hz FPV freestyle and racing simulator on Godot 4.8 Forward+ Vulkan with 23 modular Blender 5.3 drone hardware parts, live Custom Drone Workbench, real FPV WAV audio engine, 7-inch Long-Range 6S, and 100.3 FPS on Radeon Vega 8 iGPU.">
+  <meta property="og:title" content="HOLY FPV v4.0: Modular 3D Drone Workbench &amp; 480 Hz FPV Simulator">
+  <meta property="og:description" content="Build custom FPV quads from 23 Blender 5.3 hardware parts with live physics derivation, real 44.1 kHz FPV audio stems + BLHeli_32 tones, 7-inch Long-Range 6S, 5 flight modes, and 100.3 FPS High Native on Radeon Vega 8.">
+  <meta property="og:image" content="screenshots/v40_01_drone_closeup_hardware.png">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070b'/%3E%3Crect x='4' y='6' width='7' height='20' fill='%230066b1'/%3E%3Crect x='12.5' y='6' width='7' height='20' fill='%231c69d4'/%3E%3Crect x='21' y='6' width='7' height='20' fill='%23e22718'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +33,7 @@
       <nav aria-label="Primary navigation">
         <ul class="nav-links">
           <li><a class="nav-link" href="#captures" data-i18n="nav_captures">Captures</a></li>
-          <li><a class="nav-link" href="#flight" data-i18n="nav_flight">Flight</a></li>
+          <li><a class="nav-link" href="#flight" data-i18n="nav_flight">Workbench</a></li>
           <li><a class="nav-link" href="#benchmarks" data-i18n="nav_benchmarks">Benchmarks</a></li>
           <li><a class="nav-link" href="#download" data-i18n="nav_download">Download</a></li>
         </ul>
@@ -51,8 +51,8 @@
       <div class="hero-media" aria-hidden="true">
         <img
           class="hero-img"
-          src="screenshots/v32_04_bando_water_tower_rally.png"
-          alt="Broad industrial Bando complex featuring steel water tower, twin-culvert dirt rally berm, 4-zone anti-tiled ground, and ACRO AIR telemetry"
+          src="screenshots/v40_01_drone_closeup_hardware.png"
+          alt="Close-up of the modular 5-inch Freestyle 6S FPV drone on the Bando helipad showing carbon frame, FC/ESC stack, wound copper motors, twisted props, LiPo strap, and red lollipop antenna"
           width="1280"
           height="720"
           fetchpriority="high"
@@ -62,10 +62,10 @@
 
       <div class="container hero-content">
         <div class="hero-copy">
-          <h1 id="hero-title" class="hero-title" data-i18n="hero_title">Fly 480 Hz pure Acro freestyle.</h1>
-          <p class="hero-lede" data-i18n="hero_lede">Godot 4.8 Forward+ FPV simulator with 5 modes and 4-zone ground.</p>
+          <h1 id="hero-title" class="hero-title" data-i18n="hero_title">Build modular quads. Fly 480 Hz Acro.</h1>
+          <p class="hero-lede" data-i18n="hero_lede">23 Blender parts, real FPV audio, and 100.3 FPS on Vega 8.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v3.2.0</a>
+            <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v4.0.0</a>
             <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="cta_source">Source on GitHub</a>
           </div>
         </div>
@@ -82,7 +82,7 @@
       <div class="container">
         <div class="section-head">
           <h2 id="captures-title" class="section-title" data-i18n="captures_title">Captured live in Forward+ Vulkan</h2>
-          <p class="section-lead" data-i18n="captures_lead">Six unedited 720p frames from v3.2.0 Windows x64.</p>
+          <p class="section-lead" data-i18n="captures_lead">Six unedited 720p frames from v4.0.0 Windows x64.</p>
         </div>
 
         <div class="capture-grid">
@@ -91,38 +91,38 @@
               <img
                 id="capture-img"
                 class="capture-img"
-                src="screenshots/v32_04_bando_water_tower_rally.png"
-                alt="Industrial steel water tower, twin-culvert dirt rally berm, perimeter shed, and anti-tiled 4-zone ground with ACRO AIR OSD"
+                src="screenshots/v40_01_drone_closeup_hardware.png"
+                alt="Close-up of the modular 5-inch Freestyle 6S carbon frame with visible FC/ESC stack, copper motor coils, twisted tri-blade props, LiPo pack, and lollipop VTX"
                 width="1280"
                 height="720"
               >
             </div>
-            <figcaption id="capture-caption" class="capture-caption" data-i18n="cap_0_desc">Steel water tower, twin 2.8m flyable culvert rally berm, and anti-tiled gravel ground with ACRO AIR telemetry.</figcaption>
+            <figcaption id="capture-caption" class="capture-caption" data-i18n="cap_0_desc">12-mount 5-inch Freestyle 6S: carbon frame, FC+ESC stack, copper coils, twisted props, LiPo, and lollipop VTX.</figcaption>
           </figure>
 
           <div class="capture-tabs" role="tablist" aria-label="Live simulator captures">
             <button type="button" class="capture-tab" role="tab" id="tab-0" aria-controls="capture-panel" aria-selected="true" data-index="0">
-              <span data-i18n="cap_0_label">Water Tower &amp; Rally Berm</span>
+              <span data-i18n="cap_0_label">5&Prime; Modular Hardware</span>
               <span class="capture-index">01</span>
             </button>
             <button type="button" class="capture-tab" role="tab" id="tab-1" aria-controls="capture-panel" aria-selected="false" data-index="1" tabindex="-1">
-              <span data-i18n="cap_1_label">Overpass &amp; 4-Zone Ground</span>
+              <span data-i18n="cap_1_label">Drone Workbench UI</span>
               <span class="capture-index">02</span>
             </button>
             <button type="button" class="capture-tab" role="tab" id="tab-2" aria-controls="capture-panel" aria-selected="false" data-index="2" tabindex="-1">
-              <span data-i18n="cap_2_label">4:3 Analog Goggle (ACRO)</span>
+              <span data-i18n="cap_2_label">7&Prime; Long-Range 6S</span>
               <span class="capture-index">03</span>
             </button>
             <button type="button" class="capture-tab" role="tab" id="tab-3" aria-controls="capture-panel" aria-selected="false" data-index="3" tabindex="-1">
-              <span data-i18n="cap_3_label">Play Setup: 5 Modes</span>
+              <span data-i18n="cap_3_label">Overpass &amp; 4-Zone Ground</span>
               <span class="capture-index">04</span>
             </button>
             <button type="button" class="capture-tab" role="tab" id="tab-4" aria-controls="capture-panel" aria-selected="false" data-index="4" tabindex="-1">
-              <span data-i18n="cap_4_label">Presets &amp; Throttle Curve</span>
+              <span data-i18n="cap_4_label">Water Tower &amp; Rally Berm</span>
               <span class="capture-index">05</span>
             </button>
             <button type="button" class="capture-tab" role="tab" id="tab-5" aria-controls="capture-panel" aria-selected="false" data-index="5" tabindex="-1">
-              <span data-i18n="cap_5_label">Pause Quick Mode Bar</span>
+              <span data-i18n="cap_5_label">4:3 Analog Mega-Factory</span>
               <span class="capture-index">06</span>
             </button>
           </div>
@@ -133,8 +133,8 @@
     <section id="flight" class="section-soft" aria-labelledby="flight-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="flight-title" class="section-title" data-i18n="flight_title">480 Hz physics, 5 modes, and anti-tunneling</h2>
-          <p class="section-lead" data-i18n="flight_lead">Pure Acro, Acro Trainer, Horizon, Angle, 3D Inverted, Airmode, Throttle Mid/Expo, and 45 m/s wall collision.</p>
+          <h2 id="flight-title" class="section-title" data-i18n="flight_title">Modular 3D Workbench and 4 stock airframes</h2>
+          <p class="section-lead" data-i18n="flight_lead">Swap frames, stacks, motors, props, packs, and VTX live with AUW, TWR, and KV telemetry.</p>
         </div>
 
         <div class="quad-grid">
@@ -183,23 +183,23 @@
           </article>
 
           <article class="quad-card">
-            <h3 class="quad-name">3.5&Prime; Cinewhoop 4S</h3>
+            <h3 class="quad-name">7&Prime; Long-Range 6S</h3>
             <dl class="spec-list">
               <div class="spec-item">
                 <dt data-i18n="spec_mass">Weight</dt>
-                <dd>320 g</dd>
+                <dd>783 g</dd>
               </div>
               <div class="spec-item">
                 <dt data-i18n="spec_twr">Thrust ratio</dt>
-                <dd>5.1:1</dd>
+                <dd>7.6:1</dd>
               </div>
               <div class="spec-item">
                 <dt data-i18n="spec_tilt">Camera tilt</dt>
-                <dd>15&deg;</dd>
+                <dd>22&deg;</dd>
               </div>
               <div class="spec-item">
                 <dt data-i18n="spec_fov">Lens FOV</dt>
-                <dd>110&deg;</dd>
+                <dd>118&deg;</dd>
               </div>
             </dl>
           </article>
@@ -207,12 +207,12 @@
 
         <div class="engineering-strip">
           <div>
-            <h3 class="eng-title" data-i18n="ctrl_title">Pure Acro radios and 5 presets</h3>
-            <p class="eng-copy" data-i18n="ctrl_copy">RadioMaster, EdgeTX, OpenTX, and TBS stay pure Acro without CH6 auto-leveling, with 5 handling presets.</p>
+            <h3 class="eng-title" data-i18n="ctrl_title">3.5&Prime; Cinewhoop 4S and custom builds</h3>
+            <p class="eng-copy" data-i18n="ctrl_copy">Includes the 320 g Cinewhoop 4S (5.1:1) plus 23 swappable parts across 6 categories.</p>
           </div>
           <div>
-            <h3 class="eng-title" data-i18n="asset_title">31 Blender 5.3 industrial assets</h3>
-            <p class="eng-copy" data-i18n="asset_copy">Mega-Factory, overpass, water tower, dock ramp, and culvert rally berm across 27 PBR textures.</p>
+            <h3 class="eng-title" data-i18n="asset_title">Real FPV WAV audio and BLHeli_32</h3>
+            <p class="eng-copy" data-i18n="asset_copy">7 looped 44.1 kHz stereo stems (CC BY 4.0 &amp; CC0) scaled by RPM and KV.</p>
           </div>
         </div>
       </div>
@@ -223,32 +223,32 @@
         <div class="feature-split">
           <figure class="feature-figure">
             <img
-              src="screenshots/v32_03_bando_overpass_ground.png"
-              alt="Broad Bando industrial complex with concrete overpass pier, loading dock ramp, Mega-Factory hall, and 4-zone anti-tiled wet asphalt and gravel ground"
+              src="screenshots/v40_03_longrange_7in_closeup.png"
+              alt="Close-up of the 7-inch Deadcat Long-Range 6S airframe featuring 2806.5 1300KV orange CNC motors, 6S 2600mAh Li-Ion pack, dual VTX antennas, and 4K action camera"
               width="1280"
               height="720"
               loading="lazy"
             >
-            <figcaption data-i18n="vtx_caption">4-tap anti-tiled ground with procedural decals, concrete overpass, and 96 verified colliders.</figcaption>
+            <figcaption data-i18n="vtx_caption">7-inch Deadcat Long-Range 6S: 2806.5 1300KV motors, 6S 2600 mAh Li-Ion, dual antennas, 4K cam.</figcaption>
           </figure>
 
           <div class="feature-body">
-            <h2 id="systems-title" class="section-title" data-i18n="systems_title">Broad industrial complex and solid walls</h2>
-            <p class="feature-text" data-i18n="systems_p1">4-zone rotated PBR terrain blends wet asphalt, patched concrete, and rally gravel.</p>
-            <p class="feature-text" data-i18n="systems_p2">Backface colliders and CastMotionInto sweeps stop wall tunneling up to 162 km/h.</p>
+            <h2 id="systems-title" class="section-title" data-i18n="systems_title">Part-derived physics and real sound</h2>
+            <p class="feature-text" data-i18n="systems_p1">Each part updates mass, inertia, thrust, KV, sag, and PID D-term in C#.</p>
+            <p class="feature-text" data-i18n="systems_p2">Pure Acro, 5 flight modes, 45 m/s wall collision, and 54 Blender 5.3 models.</p>
 
             <div class="telemetry-row">
               <div>
-                <span class="telemetry-val">5</span>
-                <span class="telemetry-label" data-i18n="stat_modes">Flight modes</span>
-              </div>
-              <div>
-                <span class="telemetry-val">31</span>
+                <span class="telemetry-val">54</span>
                 <span class="telemetry-label" data-i18n="stat_models">Blender glb assets</span>
               </div>
               <div>
-                <span class="telemetry-val">27</span>
-                <span class="telemetry-label" data-i18n="stat_textures">1024px PBR textures</span>
+                <span class="telemetry-val">23</span>
+                <span class="telemetry-label" data-i18n="stat_parts">Modular drone parts</span>
+              </div>
+              <div>
+                <span class="telemetry-val">7</span>
+                <span class="telemetry-label" data-i18n="stat_audio">Real FPV WAV stems</span>
               </div>
             </div>
           </div>
@@ -259,8 +259,8 @@
     <section id="benchmarks" class="section-soft" aria-labelledby="benchmarks-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="benchmarks-title" class="section-title" data-i18n="bench_title">Radeon Vega 8 iGPU baseline</h2>
-          <p class="section-lead" data-i18n="bench_lead">v3.1.0 standalone baseline (7730U, 720p); v3.2.0 protects 60+ FPS via 4-tap ground and raycast-prefiltered sweeps (--verify-visual).</p>
+          <h2 id="benchmarks-title" class="section-title" data-i18n="bench_title">Radeon Vega 8 iGPU benchmarks</h2>
+          <p class="section-lead" data-i18n="bench_lead">Ryzen 7 7730U, 1280x720 Forward+ Vulkan, VSync OFF, active flight in v4.0.0.</p>
         </div>
 
         <div class="bench-table-wrap">
@@ -274,24 +274,24 @@
             </thead>
             <tbody>
               <tr>
-                <td class="bench-preset" data-i18n="preset_med">Medium</td>
-                <td class="bench-num">72.0 FPS</td>
-                <td class="bench-notes" data-i18n="notes_med">64.9 FPS 1% low, 6.05 ms GPU, v3.1.0 baseline</td>
+                <td class="bench-preset" data-i18n="preset_med">Medium (Native)</td>
+                <td class="bench-num">130.6 FPS</td>
+                <td class="bench-notes" data-i18n="notes_med">96.0 1% low, 6.36 ms GPU, 389 draws</td>
               </tr>
               <tr>
-                <td class="bench-preset" data-i18n="preset_high">High native</td>
-                <td class="bench-num">60.4 FPS</td>
-                <td class="bench-notes" data-i18n="notes_high">45.8 FPS 1% low, 8.37 ms GPU, SSR, god-rays</td>
+                <td class="bench-preset" data-i18n="preset_high">High (Default)</td>
+                <td class="bench-num">100.3 FPS</td>
+                <td class="bench-notes" data-i18n="notes_high">89.8 1% low, 61.7 min, 8.56 ms GPU, 0.88 ms phys</td>
               </tr>
               <tr>
-                <td class="bench-preset" data-i18n="preset_fsr">High FSR 80%</td>
-                <td class="bench-num">60.6 FPS</td>
-                <td class="bench-notes" data-i18n="notes_fsr">45.7 FPS 1% low, 8.24 ms GPU, AMD FSR 1.0</td>
+                <td class="bench-preset" data-i18n="preset_fsr">High (FSR 80%)</td>
+                <td class="bench-num">112.8 FPS</td>
+                <td class="bench-notes" data-i18n="notes_fsr">91.2 1% low, 7.26 ms GPU, 389 draws</td>
               </tr>
               <tr>
-                <td class="bench-preset" data-i18n="preset_ultra">Ultra SDFGI</td>
-                <td class="bench-num">32.0 FPS</td>
-                <td class="bench-notes" data-i18n="notes_ultra">18.9 FPS 1% low, 23.09 ms GPU, SDFGI, 2x MSAA</td>
+                <td class="bench-preset" data-i18n="preset_ultra">Ultra (SDFGI)</td>
+                <td class="bench-num">40.1 FPS</td>
+                <td class="bench-notes" data-i18n="notes_ultra">21.4 1% low, 23.70 ms GPU, 2x MSAA, 601 draws</td>
               </tr>
             </tbody>
           </table>
@@ -299,11 +299,11 @@
 
         <div class="quality-grid">
           <div class="quality-cell">
-            <span class="telemetry-val">231</span>
+            <span class="telemetry-val">237</span>
             <span class="telemetry-label" data-i18n="qa_xunit">xUnit core tests</span>
           </div>
           <div class="quality-cell">
-            <span class="telemetry-val">14</span>
+            <span class="telemetry-val">15</span>
             <span class="telemetry-label" data-i18n="qa_godot">Headless Godot checks</span>
           </div>
           <div class="quality-cell">
@@ -317,21 +317,21 @@
     <section id="download" class="section-canvas" aria-labelledby="download-title">
       <div class="container">
         <div class="section-head">
-          <h2 id="download-title" class="section-title" data-i18n="dl_title">Download HOLY FPV v3.2.0</h2>
+          <h2 id="download-title" class="section-title" data-i18n="dl_title">Download HOLY FPV v4.0.0</h2>
           <p class="section-lead" data-i18n="dl_lead">Portable Windows x64 zip, Godot 4.8 .NET Forward+ Vulkan (MIT).</p>
         </div>
 
         <div class="download-grid">
           <div class="release-panel">
             <div>
-              <h3 class="release-title" data-i18n="rel_v3_title">v3.2.0 Windows x64</h3>
+              <h3 class="release-title" data-i18n="rel_v4_title">v4.0.0 Windows x64</h3>
               <p class="release-meta">
-                <span data-i18n="rel_v3_copy">Extract and fly:</span>
-                <span class="release-size">HOLY_FPV_v3.2.0_Windows_x64.zip</span>
+                <span data-i18n="rel_v4_copy">Extract and fly:</span>
+                <span class="release-size">HOLY_FPV_v4.0.0_Windows_x64.zip</span>
               </p>
             </div>
             <div class="release-actions">
-              <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v3.2.0</a>
+              <a class="btn btn-primary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_download">Download v4.0.0</a>
               <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="cta_source">Source on GitHub</a>
             </div>
           </div>
@@ -339,7 +339,7 @@
           <div class="release-panel release-panel--secondary">
             <div>
               <h3 class="release-title" data-i18n="rel_v1_title">Archive and source</h3>
-              <p class="release-meta" data-i18n="rel_v1_copy">v3.1.0, v3.0.0, v2.0.0, v1.0.0-mvp, C# source, and Blender 5.3 files.</p>
+              <p class="release-meta" data-i18n="rel_v1_copy">v3.2.0 to v1.0.0-mvp, C# source, Blender files, and audio licenses.</p>
             </div>
             <div class="release-actions">
               <a class="btn btn-secondary" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="cta_releases">All releases</a>
@@ -375,7 +375,7 @@
           </li>
           <li>
             <span class="credit-name">Antigravity AI Engineering Pipeline (Google DeepMind)</span>
-            <span class="credit-role" data-i18n="credit_agy">Physics, Flight Modes, Collision, VTX, Blender 3D, Shaders, Builder, UI, and QA</span>
+            <span class="credit-role" data-i18n="credit_agy">Physics, Modular Workbench, Real FPV Audio, VTX, Blender 3D, Shaders, Builder, UI, and QA</span>
           </li>
         </ul>
       </div>
@@ -384,9 +384,10 @@
         <ul class="footer-links">
           <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/releases" target="_blank" rel="noopener noreferrer" data-i18n="foot_releases">Releases</a></li>
           <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator" target="_blank" rel="noopener noreferrer" data-i18n="foot_repo">Repository</a></li>
+          <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/blob/main/THIRD_PARTY_AUDIO_LICENSES.md" target="_blank" rel="noopener noreferrer" data-i18n="foot_audio">Audio Licenses</a></li>
           <li><a class="footer-link" href="https://github.com/karacaogluomer55-coder/holy-fpv-simulator/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="foot_license">MIT License</a></li>
         </ul>
-        <p class="footer-stack" data-i18n="foot_stack">Built with Godot Engine 4.8 (MIT) and Blender 5.3.</p>
+        <p class="footer-stack" data-i18n="foot_stack">Godot 4.8 (MIT) and Blender 5.3. FPV audio: CC BY 4.0 &amp; CC0.</p>
       </div>
     </div>
   </footer>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using HolyFpv.Core.Components;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
@@ -62,6 +63,7 @@ public partial class DroneRig : RigidBody3D
     private const float SweepMarginM = 0.01f;
     private const float SweepRadius5InM = 0.105f;
     private const float SweepRadiusCinewhoopM = 0.085f;
+    private const float SweepRadius7InM = 0.140f;
     private const float DroneColliderMarginM = 0.015f;
     private const float ContactDeepInwardSpeedThresholdMps = 0.5f;
 
@@ -77,6 +79,7 @@ public partial class DroneRig : RigidBody3D
     private Node3D? _visualRoot;
     private Node3D? _activeModelRoot;
     private string? _activeModelPath;
+    private string? _activeBuildKey;
     private CpuParticles3D? _impactSparks;
     private CpuParticles3D? _propwashDust;
     private GodotInputBridge? _inputBridge;
@@ -183,6 +186,10 @@ public partial class DroneRig : RigidBody3D
             return count;
         }
     }
+
+    public bool IsUsingModularAssembly { get; private set; }
+
+    public int AssembledComponentCount { get; private set; }
 
     public bool DamageEnabled { get; set; }
 
@@ -392,7 +399,16 @@ public partial class DroneRig : RigidBody3D
             MathF.Max(1e-5f, (float.IsFinite(preset.InertiaDiag.Z) ? preset.InertiaDiag.Z : 0.0026f) * weightScale));
 
         UpdateColliderForPreset(preset);
-        SwapVisualModel(ResolveModelPath(preset));
+        if (preset.BuildSpec is not null)
+        {
+            ApplyModularVisualModel(preset.BuildSpec, preset);
+        }
+        else
+        {
+            SwapVisualModel(ResolveModelPath(preset));
+        }
+
+        _audioEngine!.ConfigureAirframeAcoustics(preset.MotorKv, preset.PropDiameterInches);
         _cameraRig!.ApplyDroneCameraSettings(preset);
 
         EmitSignal(SignalName.PresetApplied, preset.Id);
@@ -1042,10 +1058,26 @@ public partial class DroneRig : RigidBody3D
 
     private void UpdateColliderForPreset(QuadParameters preset)
     {
-        bool isCinewhoop = preset.ArmLengthM < 0.095f ||
-            preset.Id.Contains("cinewhoop", StringComparison.OrdinalIgnoreCase);
+        Vector3 colliderSize;
+        if (preset.ArmLengthM < 0.095f)
+        {
+            // 3.5" Cinewhoop class
+            _sweepRadiusM = SweepRadiusCinewhoopM;
+            colliderSize = new Vector3(0.19f, 0.09f, 0.19f);
+        }
+        else if (preset.ArmLengthM > 0.135f)
+        {
+            // 7" Long-Range class
+            _sweepRadiusM = SweepRadius7InM;
+            colliderSize = new Vector3(0.36f, 0.13f, 0.36f);
+        }
+        else
+        {
+            // 5" Freestyle / Race class
+            _sweepRadiusM = SweepRadius5InM;
+            colliderSize = new Vector3(0.26f, 0.11f, 0.26f);
+        }
 
-        _sweepRadiusM = isCinewhoop ? SweepRadiusCinewhoopM : SweepRadius5InM;
         if (_sweepShape is not null)
         {
             _sweepShape.Radius = _sweepRadiusM;
@@ -1055,10 +1087,6 @@ public partial class DroneRig : RigidBody3D
         {
             return;
         }
-
-        Vector3 colliderSize = isCinewhoop
-            ? new Vector3(0.19f, 0.09f, 0.19f)
-            : new Vector3(0.26f, 0.11f, 0.26f);
 
         if (_collisionShape.Shape is BoxShape3D box)
         {
@@ -1075,6 +1103,38 @@ public partial class DroneRig : RigidBody3D
         }
     }
 
+    private void ApplyModularVisualModel(DroneBuildSpec buildSpec, QuadParameters preset)
+    {
+        if (_visualRoot is null)
+        {
+            return;
+        }
+
+        string buildKey = ModularDroneAssembler.BuildKey(buildSpec);
+        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot)
+            && IsUsingModularAssembly
+            && string.Equals(_activeBuildKey, buildKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Node3D? assembled = ModularDroneAssembler.Assemble(buildSpec, out int componentCount);
+        if (assembled is null)
+        {
+            SwapVisualModel(ResolveModelPath(preset));
+            return;
+        }
+
+        ClearActiveVisualModel();
+        _activeModelRoot = assembled;
+        _activeBuildKey = buildKey;
+        IsUsingModularAssembly = true;
+        AssembledComponentCount = componentCount;
+        _visualRoot.AddChild(_activeModelRoot);
+
+        LocatePropNodesRecursive(_activeModelRoot);
+    }
+
     private void SwapVisualModel(string modelPath)
     {
         if (_visualRoot is null)
@@ -1082,26 +1142,14 @@ public partial class DroneRig : RigidBody3D
             return;
         }
 
-        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot) &&
-            string.Equals(_activeModelPath, modelPath, StringComparison.Ordinal))
+        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot)
+            && !IsUsingModularAssembly
+            && string.Equals(_activeModelPath, modelPath, StringComparison.Ordinal))
         {
             return;
         }
 
-        if (_activeModelRoot is not null && IsInstanceValid(_activeModelRoot))
-        {
-            _visualRoot.RemoveChild(_activeModelRoot);
-            _activeModelRoot.QueueFree();
-            _activeModelRoot = null;
-        }
-
-        _activeModelPath = null;
-        Array.Clear(_propNodes);
-        Array.Clear(_propAngles);
-        for (int i = 0; i < 4; i++)
-        {
-            _propBaseBases[i] = Basis.Identity;
-        }
+        ClearActiveVisualModel();
 
         PackedScene? packed = ResourceLoader.Load<PackedScene>(modelPath);
         if (packed is null)
@@ -1116,6 +1164,27 @@ public partial class DroneRig : RigidBody3D
         _activeModelPath = modelPath;
 
         LocatePropNodesRecursive(_activeModelRoot);
+    }
+
+    private void ClearActiveVisualModel()
+    {
+        if (_visualRoot is not null && _activeModelRoot is not null && IsInstanceValid(_activeModelRoot))
+        {
+            _visualRoot.RemoveChild(_activeModelRoot);
+            _activeModelRoot.QueueFree();
+            _activeModelRoot = null;
+        }
+
+        _activeModelPath = null;
+        _activeBuildKey = null;
+        IsUsingModularAssembly = false;
+        AssembledComponentCount = 0;
+        Array.Clear(_propNodes);
+        Array.Clear(_propAngles);
+        for (int i = 0; i < 4; i++)
+        {
+            _propBaseBases[i] = Basis.Identity;
+        }
     }
 
     private void LocatePropNodesRecursive(Node node)

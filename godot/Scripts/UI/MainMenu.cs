@@ -21,6 +21,7 @@ public partial class MainMenu : Control
     public event Action? QuitRequested;
 
     private Label? _activeQuadPillLabel;
+    private Label? _activeQuadSpecsLabel;
     private Label? _controllerBarLabel;
     private Label? _pbBarLabel;
     private bool _built;
@@ -42,9 +43,11 @@ public partial class MainMenu : Control
         _ = activeTimeOfDay;
         EnsureBuilt();
 
-        _activeQuadPillLabel!.Text = string.Create(
+        string customBadge = activePreset.IsStock ? string.Empty : "  [CUSTOM]";
+        _activeQuadPillLabel!.Text = $"ACTIVE QUAD  ·  {activePreset.Name.ToUpperInvariant()}{customBadge}";
+        _activeQuadSpecsLabel!.Text = string.Create(
             CultureInfo.InvariantCulture,
-            $"ACTIVE QUAD: {activePreset.Name.ToUpperInvariant()}  ·  {activePreset.ThrustToWeightRatio:0.0}:1 TWR");
+            $"{(activePreset.EffectiveMassKg * 1000f):0}G  ·  {activePreset.CellCount}S {activePreset.BatteryCapacityMah:0}mAh  ·  {activePreset.MotorKv:0}KV  ·  {activePreset.ThrustToWeightRatio:0.1}:1 TWR");
 
         string ctrlPrefix = usingKbm ? "INPUT: KEYBOARD + MOUSE" : $"INPUT: {controllerName.ToUpperInvariant()}";
         _controllerBarLabel!.Text = ctrlPrefix;
@@ -114,19 +117,30 @@ public partial class MainMenu : Control
         var subtitle = BmwMotorsportStyle.CreateHeadingLabel("FPV FREESTYLE & RACING SIMULATOR", 12, BmwMotorsportStyle.BodyText);
         brandBox.AddChild(subtitle);
 
-        // Compact 1-line active quad pill
+        // Compact 2-line active quad telemetry pill
         var quadPill = new PanelContainer();
         quadPill.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueLight, 14, 10));
+            BmwMotorsportStyle.CreateAccentLeftBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.MBlueLight, 14, 9));
         rootCol.AddChild(quadPill);
 
-        _activeQuadPillLabel = BmwMotorsportStyle.CreateMonoLabel(
-            "ACTIVE QUAD: 5\" FREESTYLE 6S  ·  7.2:1 TWR",
+        var quadPillCol = new VBoxContainer();
+        quadPillCol.AddThemeConstantOverride("separation", 3);
+        quadPill.AddChild(quadPillCol);
+
+        _activeQuadPillLabel = BmwMotorsportStyle.CreateHeadingLabel(
+            "ACTIVE QUAD  ·  5\" FREESTYLE 6S",
             12,
             BmwMotorsportStyle.InkWhite);
         _activeQuadPillLabel.ClipText = true;
-        quadPill.AddChild(_activeQuadPillLabel);
+        quadPillCol.AddChild(_activeQuadPillLabel);
+
+        _activeQuadSpecsLabel = BmwMotorsportStyle.CreateMonoLabel(
+            "650G  ·  6S 1300mAh  ·  1950KV  ·  7.2:1 TWR",
+            11,
+            BmwMotorsportStyle.BodyText);
+        _activeQuadSpecsLabel.ClipText = true;
+        quadPillCol.AddChild(_activeQuadSpecsLabel);
 
         // 5 Spacious, High-Contrast Primary Navigation Buttons (52px tall, 16px label, 12px spacing)
         var actionsCol = new VBoxContainer();
@@ -137,7 +151,7 @@ public partial class MainMenu : Control
         actionsCol.AddChild(flyBtn);
 
         actionsCol.AddChild(CreateMenuButton("STADIUM TRACK BUILDER", () => TrackBuilderRequested?.Invoke()));
-        actionsCol.AddChild(CreateMenuButton("GARAGE & TUNING", () => TuningRequested?.Invoke()));
+        actionsCol.AddChild(CreateMenuButton("GARAGE & WORKBENCH", () => TuningRequested?.Invoke()));
         actionsCol.AddChild(CreateMenuButton("SETTINGS", () => SettingsRequested?.Invoke()));
         actionsCol.AddChild(CreateMenuButton("QUIT", () => QuitRequested?.Invoke(), isDanger: true));
 
