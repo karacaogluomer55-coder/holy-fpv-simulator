@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Godot;
+using HolyFpv.Core.Components;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
 
@@ -14,13 +15,16 @@ public readonly record struct SimGameplayOptions(
     bool RequireManualArm);
 
 /// <summary>
-/// Garage &amp; Betaflight Tuning modal overlay with Stock + Custom preset management,
-/// Actual/Betaflight Rates, 3-axis PID sliders, Build &amp; Camera settings (with Unranked indicator),
-/// and Simulation options. Applies immediately on close.
+/// Drone Workbench &amp; Betaflight Tuning modal overlay with 6-slot modular custom drone builder,
+/// Stock + Custom preset management, Actual/Betaflight Rates, 3-axis PID sliders, Build &amp; Camera settings
+/// (with Unranked indicator), and Simulation options. Live-previews hardware changes in real time.
 /// </summary>
 public partial class TuningPanel : Control
 {
+    private static readonly Color WorkbenchAmber = Color.FromHtml("#f5a623");
+
     public event Action<QuadParameters>? PresetApplied;
+    public event Action<QuadParameters>? LivePreviewRequested;
     public event Action<SimGameplayOptions>? SimOptionsChanged;
     public event Action<FlightMode>? FlightModeSelected;
     public event Action? Closed;
@@ -37,6 +41,8 @@ public partial class TuningPanel : Control
     private PresetStore? _presetStore;
     private readonly List<QuadParameters> _presets = new();
     private QuadParameters _workingPreset = DronePresetCatalog.Freestyle5In6S;
+    private DroneBuildSpec _workingBuildSpec = DroneBuildSpec.Freestyle5In6S;
+    private PidGains _workbenchBasePidGains = DronePresetCatalog.Freestyle5In6S.PidGains;
     private SimGameplayOptions _simOptions = new(DamageEnabled: false, InfiniteBattery: true, RequireManualArm: false);
     private FlightMode _activeFlightMode = FlightMode.Acro;
     private string? _selectedHandlingPresetId;
@@ -55,6 +61,28 @@ public partial class TuningPanel : Control
     private Label? _cellSpec;
     private Label? _camSpec;
     private PanelContainer? _unrankedBanner;
+    private TabContainer? _tabs;
+
+    // Workbench tab
+    private Label? _wbAuwSpec;
+    private Label? _wbTwrSpec;
+    private Label? _wbHoverSpec;
+    private Label? _wbFlightMinSpec;
+    private Label? _wbKvPropSpec;
+    private PanelContainer? _wbWarningBanner;
+    private Label? _wbWarningLabel;
+    private Label? _wbFrameSpecLabel;
+    private Label? _wbStackSpecLabel;
+    private Label? _wbMotorSpecLabel;
+    private Label? _wbPropSpecLabel;
+    private Label? _wbBatterySpecLabel;
+    private Label? _wbCameraSpecLabel;
+    private readonly List<(string Id, Button Btn)> _wbFrameButtons = new();
+    private readonly List<(string Id, Button Btn)> _wbStackButtons = new();
+    private readonly List<(string Id, Button Btn)> _wbMotorButtons = new();
+    private readonly List<(string Id, Button Btn)> _wbPropButtons = new();
+    private readonly List<(string Id, Button Btn)> _wbBatteryButtons = new();
+    private readonly List<(string Id, Button Btn)> _wbCameraButtons = new();
 
     // Rates tab
     private readonly List<(FlightHandlingPreset Preset, Button Btn)> _handlingPresetButtons = new();
@@ -100,6 +128,8 @@ public partial class TuningPanel : Control
 
     public QuadParameters ActivePreset => _workingPreset;
 
+    public DroneBuildSpec WorkingBuildSpec => _workingBuildSpec;
+
     public SimGameplayOptions CurrentSimOptions => _simOptions;
 
     public FlightMode ActiveFlightMode => _activeFlightMode;
@@ -126,8 +156,26 @@ public partial class TuningPanel : Control
         _simOptions = options;
         ReloadPresetsFromStore(currentPreset.Id);
         _workingPreset = currentPreset;
+        _workingBuildSpec = ResolveBuildSpec(_workingPreset);
+        CaptureBasePidGainsFromCurrentPreset();
         SyncControlsFromWorkingPreset();
         SyncSimOptionControls();
+    }
+
+    public void SelectTab(int tabIndex)
+    {
+        EnsureBuilt();
+        if (_tabs is not null && tabIndex >= 0 && tabIndex < _tabs.GetTabCount())
+        {
+            _tabs.CurrentTab = tabIndex;
+        }
+    }
+
+    public void ApplyWorkbenchBuild(DroneBuildSpec spec, bool applyCameraDefaults = false)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        EnsureBuilt();
+        ApplyWorkbenchSpecChange(spec, applyCameraDefaults);
     }
 
     public void SetActiveFlightMode(FlightMode mode)
@@ -183,6 +231,8 @@ public partial class TuningPanel : Control
 
         QuadParameters? match = _presets.Find(p => string.Equals(p.Id, selectId, StringComparison.OrdinalIgnoreCase));
         _workingPreset = match ?? (_presets.Count > 0 ? _presets[0] : DronePresetCatalog.Freestyle5In6S);
+        _workingBuildSpec = ResolveBuildSpec(_workingPreset);
+        CaptureBasePidGainsFromCurrentPreset();
 
         RebuildPresetListButtons();
         SyncControlsFromWorkingPreset();
@@ -212,6 +262,7 @@ public partial class TuningPanel : Control
                 40f);
             btn.Alignment = HorizontalAlignment.Left;
             btn.AddThemeFontSizeOverride("font_size", 13);
+            btn.ClipText = true;
             _presetListContainer.AddChild(btn);
         }
     }
@@ -219,6 +270,8 @@ public partial class TuningPanel : Control
     private void SelectPreset(QuadParameters preset)
     {
         _workingPreset = preset;
+        _workingBuildSpec = ResolveBuildSpec(_workingPreset);
+        CaptureBasePidGainsFromCurrentPreset();
         RebuildPresetListButtons();
         SyncControlsFromWorkingPreset();
         PresetApplied?.Invoke(_workingPreset);
@@ -270,6 +323,7 @@ public partial class TuningPanel : Control
             Id = customId,
             Name = rawName,
             IsStock = false,
+            BuildSpec = _workingBuildSpec,
         };
 
         try
@@ -448,8 +502,134 @@ public partial class TuningPanel : Control
 
         SyncHandlingPresetButtons();
         SyncFlightModeButtons();
+        SyncWorkbenchControls();
         UpdateSpecHeaderAndRankedBanner();
         _suppressUiEvents = false;
+    }
+
+    private static DroneBuildSpec ResolveBuildSpec(QuadParameters preset)
+    {
+        if (preset.BuildSpec is not null)
+        {
+            return preset.BuildSpec;
+        }
+
+        if (string.Equals(preset.Id, DronePresetCatalog.Race5In6SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return DroneBuildSpec.Race5In6S;
+        }
+
+        if (string.Equals(preset.Id, DronePresetCatalog.Cinewhoop35In4SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return DroneBuildSpec.Cinewhoop35In4S;
+        }
+
+        if (string.Equals(preset.Id, DronePresetCatalog.LongRange7In6SId, StringComparison.OrdinalIgnoreCase))
+        {
+            return DroneBuildSpec.LongRange7In6S;
+        }
+
+        return DroneBuildSpec.Freestyle5In6S;
+    }
+
+    private void CaptureBasePidGainsFromCurrentPreset()
+    {
+        FcEscStackSpec stack = DroneComponentCatalog.GetStack(_workingBuildSpec.StackId);
+        float auth = Math.Clamp(stack.PidAuthorityScale, 0.80f, 1.25f);
+        float invAuth = 1f / auth;
+        PidGains pid = _workingPreset.PidGains;
+        _workbenchBasePidGains = pid with
+        {
+            Roll = new PidAxisGains(pid.Roll.P * invAuth, pid.Roll.I, pid.Roll.D * invAuth),
+            Pitch = new PidAxisGains(pid.Pitch.P * invAuth, pid.Pitch.I, pid.Pitch.D * invAuth),
+            Yaw = new PidAxisGains(pid.Yaw.P * invAuth, pid.Yaw.I, pid.Yaw.D),
+        };
+    }
+
+    private void ApplyWorkbenchSpecChange(DroneBuildSpec newSpec, bool applyCameraDefaults)
+    {
+        _workingBuildSpec = newSpec;
+        QuadParameters baseQuad = _workingPreset with { PidGains = _workbenchBasePidGains };
+        QuadParameters assembled = DroneBuildAssembler.ApplyBuildToQuad(baseQuad, _workingBuildSpec);
+        if (applyCameraDefaults)
+        {
+            CameraVtxSpec cam = DroneComponentCatalog.GetCameraVtx(_workingBuildSpec.CameraVtxId);
+            assembled = assembled with
+            {
+                CameraUptiltDeg = cam.DefaultUptiltDeg,
+                CameraFovDeg = cam.DefaultFovDeg,
+            };
+        }
+
+        _workingPreset = assembled;
+        SyncControlsFromWorkingPreset();
+        LivePreviewRequested?.Invoke(_workingPreset);
+    }
+
+    private void SyncWorkbenchControls()
+    {
+        if (_wbAuwSpec is null)
+        {
+            return;
+        }
+
+        DroneBuildSummary summary = DroneBuildAssembler.ComputeBuildSummary(_workingBuildSpec);
+        DroneFrameSpec frame = DroneComponentCatalog.GetFrame(_workingBuildSpec.FrameId);
+        FcEscStackSpec stack = DroneComponentCatalog.GetStack(_workingBuildSpec.StackId);
+        MotorSpec motor = DroneComponentCatalog.GetMotor(_workingBuildSpec.MotorId);
+        PropellerSpec prop = DroneComponentCatalog.GetPropeller(_workingBuildSpec.PropId);
+        BatterySpec battery = DroneComponentCatalog.GetBattery(_workingBuildSpec.BatteryId);
+        CameraVtxSpec cam = DroneComponentCatalog.GetCameraVtx(_workingBuildSpec.CameraVtxId);
+
+        _wbAuwSpec.Text = string.Create(CultureInfo.InvariantCulture, $"{(summary.TotalMassKg * 1000f):0} G");
+        _wbTwrSpec!.Text = string.Create(CultureInfo.InvariantCulture, $"{summary.ThrustToWeightRatio:0.0}:1");
+        _wbHoverSpec!.Text = string.Create(CultureInfo.InvariantCulture, $"{summary.EstimatedHoverThrottlePercent:0}%");
+        _wbFlightMinSpec!.Text = string.Create(CultureInfo.InvariantCulture, $"{summary.EstimatedFlightMinutes:0.0} MIN");
+        _wbKvPropSpec!.Text = string.Create(CultureInfo.InvariantCulture, $"{motor.Kv}KV / {prop.DiameterInches:0.0}\"");
+
+        _wbWarningBanner!.Visible = summary.HasCompatibilityWarning;
+        if (summary.HasCompatibilityWarning)
+        {
+            _wbWarningLabel!.Text = summary.CompatibilityWarning ?? string.Empty;
+        }
+
+        string ductTag = frame.IsDucted ? " · Ducted" : string.Empty;
+        _wbFrameSpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{frame.WheelbaseMm}mm WB · {(frame.MassKg * 1000f):0}g · Max {frame.RecommendedMaxPropInches:0.0}\" prop{ductTag}");
+        _wbStackSpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{stack.MountSizeMm}×{stack.MountSizeMm}mm · {stack.EscCurrentRatingA}A ESC · {(stack.MassKg * 1000f):0}g · D-Term {stack.DTermCutoffHz:0}Hz");
+        _wbMotorSpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"4× {motor.StatorLabel} · {motor.Kv}KV · {(4f * motor.MassPerMotorKg * 1000f):0}g set · 6S {(motor.MaxRpm6S / 1000f):0.0}k RPM");
+        _wbPropSpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{prop.DiameterInches:0.0}×{prop.PitchInches:0.0}×{prop.BladeCount} · {(prop.SetMassKg * 1000f):0}g set · Thrust ×{prop.ThrustMultiplier:0.00}");
+        _wbBatterySpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{battery.CellCount}S · {battery.CapacityMah:0}mAh · {battery.DischargeRatingC}C · {(battery.MassKg * 1000f):0}g");
+        string actionTag = cam.HasActionCam ? " · 4K Action Cam" : string.Empty;
+        _wbCameraSpecLabel!.Text = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{(cam.MassKg * 1000f):0}g · {cam.DefaultUptiltDeg:0}° tilt / {cam.DefaultFovDeg:0}° FOV{actionTag}");
+
+        SyncPartButtonGroup(_wbFrameButtons, frame.Id);
+        SyncPartButtonGroup(_wbStackButtons, stack.Id);
+        SyncPartButtonGroup(_wbMotorButtons, motor.Id);
+        SyncPartButtonGroup(_wbPropButtons, prop.Id);
+        SyncPartButtonGroup(_wbBatteryButtons, battery.Id);
+        SyncPartButtonGroup(_wbCameraButtons, cam.Id);
+    }
+
+    private static void SyncPartButtonGroup(List<(string Id, Button Btn)> group, string selectedId)
+    {
+        foreach ((string id, Button btn) in group)
+        {
+            BmwMotorsportStyle.ApplyChipSelectedStyle(
+                btn,
+                string.Equals(id, selectedId, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private void SyncHandlingPresetButtons()
@@ -481,6 +661,7 @@ public partial class TuningPanel : Control
     {
         _selectedHandlingPresetId = preset.Id;
         _workingPreset = preset.ApplyTo(_workingPreset);
+        CaptureBasePidGainsFromCurrentPreset();
         SyncControlsFromWorkingPreset();
         PresetApplied?.Invoke(_workingPreset);
     }
@@ -516,6 +697,19 @@ public partial class TuningPanel : Control
         PresetApplied?.Invoke(_workingPreset);
     }
 
+    private void MutatePidPreset(Func<QuadParameters, QuadParameters> mutator)
+    {
+        if (_suppressUiEvents)
+        {
+            return;
+        }
+
+        _workingPreset = mutator(_workingPreset);
+        CaptureBasePidGainsFromCurrentPreset();
+        UpdateSpecHeaderAndRankedBanner();
+        PresetApplied?.Invoke(_workingPreset);
+    }
+
     private void SetRateType(RateType type)
     {
         MutatePreset(p => p with { RateProfile = p.RateProfile with { Type = type } });
@@ -539,14 +733,14 @@ public partial class TuningPanel : Control
         BmwMotorsportStyle.SetFullRect(this);
         Theme = BmwMotorsportStyle.GetTheme();
 
-        AddChild(BmwMotorsportStyle.CreateScrimOverlay());
+        AddChild(BmwMotorsportStyle.CreateScrimOverlay(new Color(0f, 0f, 0f, 0.56f)));
 
         var outerMargin = new MarginContainer();
         BmwMotorsportStyle.SetFullRect(outerMargin);
-        outerMargin.AddThemeConstantOverride("margin_left", 48);
-        outerMargin.AddThemeConstantOverride("margin_right", 48);
-        outerMargin.AddThemeConstantOverride("margin_top", 28);
-        outerMargin.AddThemeConstantOverride("margin_bottom", 28);
+        outerMargin.AddThemeConstantOverride("margin_left", 36);
+        outerMargin.AddThemeConstantOverride("margin_right", 36);
+        outerMargin.AddThemeConstantOverride("margin_top", 16);
+        outerMargin.AddThemeConstantOverride("margin_bottom", 16);
         AddChild(outerMargin);
 
         var frameCol = new VBoxContainer
@@ -566,7 +760,7 @@ public partial class TuningPanel : Control
         };
         mainCard.AddThemeStyleboxOverride(
             "panel",
-            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderHairline, 1, 24, 20));
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCardAlpha, BmwMotorsportStyle.BorderHairline, 1, 20, 14));
         frameCol.AddChild(mainCard);
 
         var cardCol = new VBoxContainer
@@ -574,7 +768,7 @@ public partial class TuningPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        cardCol.AddThemeConstantOverride("separation", 14);
+        cardCol.AddThemeConstantOverride("separation", 10);
         mainCard.AddChild(cardCol);
 
         // Top Bar
@@ -582,14 +776,14 @@ public partial class TuningPanel : Control
         cardCol.AddChild(topRow);
 
         var titleCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        titleCol.AddThemeConstantOverride("separation", 3);
+        titleCol.AddThemeConstantOverride("separation", 2);
         topRow.AddChild(titleCol);
-        titleCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("GARAGE & BETAFLIGHT TUNING", 24, BmwMotorsportStyle.InkWhite));
+        titleCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("DRONE WORKBENCH & BETAFLIGHT TUNING", 22, BmwMotorsportStyle.InkWhite));
         _selectedTitleLabel = BmwMotorsportStyle.CreateHeadingLabel("5\" FREESTYLE 6S", 13, BmwMotorsportStyle.MBlueDark);
         titleCol.AddChild(_selectedTitleLabel);
 
-        var closeTopBtn = BmwMotorsportStyle.CreatePrimaryButton("APPLY & CLOSE", ApplyAndClose, 42f);
-        closeTopBtn.CustomMinimumSize = new Vector2(180f, 42f);
+        var closeTopBtn = BmwMotorsportStyle.CreatePrimaryButton("APPLY & CLOSE", ApplyAndClose, 40f);
+        closeTopBtn.CustomMinimumSize = new Vector2(180f, 40f);
         closeTopBtn.Alignment = HorizontalAlignment.Center;
         topRow.AddChild(closeTopBtn);
 
@@ -601,13 +795,13 @@ public partial class TuningPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        bodySplit.AddThemeConstantOverride("separation", 16);
+        bodySplit.AddThemeConstantOverride("separation", 14);
         cardCol.AddChild(bodySplit);
 
         // LEFT SIDEBAR
         var sidebarPanel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(280f, 0f),
+            CustomMinimumSize = new Vector2(256f, 0f),
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
         sidebarPanel.AddThemeStyleboxOverride(
@@ -668,7 +862,7 @@ public partial class TuningPanel : Control
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        rightCol.AddThemeConstantOverride("separation", 10);
+        rightCol.AddThemeConstantOverride("separation", 7);
         bodySplit.AddChild(rightCol);
 
         // Spec Strip
@@ -691,19 +885,239 @@ public partial class TuningPanel : Control
             BmwMotorsportStyle.SemanticWarning));
         rightCol.AddChild(_unrankedBanner);
 
-        // Tabs
-        var tabs = new TabContainer
+        // Tabs (WORKBENCH first!)
+        _tabs = new TabContainer
         {
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             SizeFlagsVertical = SizeFlags.ExpandFill,
         };
-        rightCol.AddChild(tabs);
+        rightCol.AddChild(_tabs);
 
-        tabs.AddChild(BuildRatesTab());
-        tabs.AddChild(BuildPidTab());
-        tabs.AddChild(BuildBuildCameraTab());
-        tabs.AddChild(BuildSimOptionsTab());
+        _tabs.AddChild(BuildWorkbenchTab());
+        _tabs.AddChild(BuildRatesTab());
+        _tabs.AddChild(BuildPidTab());
+        _tabs.AddChild(BuildBuildCameraTab());
+        _tabs.AddChild(BuildSimOptionsTab());
     }
+
+    private Control BuildWorkbenchTab()
+    {
+        var scroll = CreateTabScroll("WORKBENCH", out VBoxContainer col, separation: 4, marginV: 3);
+
+        // Live Engineering Telemetry Strip (5 KPI cells)
+        var telemetryRow = new HBoxContainer();
+        telemetryRow.AddThemeConstantOverride("separation", 6);
+        col.AddChild(telemetryRow);
+
+        telemetryRow.AddChild(CreateWorkbenchMetricCell("AUW MASS (g)", out _wbAuwSpec));
+        telemetryRow.AddChild(CreateWorkbenchMetricCell("TWR (x:1)", out _wbTwrSpec));
+        telemetryRow.AddChild(CreateWorkbenchMetricCell("HOVER THR (%)", out _wbHoverSpec));
+        telemetryRow.AddChild(CreateWorkbenchMetricCell("EST. FLIGHT (min)", out _wbFlightMinSpec));
+        telemetryRow.AddChild(CreateWorkbenchMetricCell("MOTOR KV / PROP", out _wbKvPropSpec));
+
+        // Live Compatibility Warning Banner (Motorsport Amber #f5a623)
+        _wbWarningBanner = new PanelContainer { Visible = false };
+        _wbWarningBanner.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateAccentLeftBox(new Color(0.18f, 0.13f, 0.03f, 1f), WorkbenchAmber, 12, 7));
+
+        var warnCol = new VBoxContainer();
+        warnCol.AddThemeConstantOverride("separation", 2);
+        _wbWarningBanner.AddChild(warnCol);
+        warnCol.AddChild(BmwMotorsportStyle.CreateHeadingLabel("HARDWARE COMPATIBILITY WARNING", 11, WorkbenchAmber));
+        _wbWarningLabel = BmwMotorsportStyle.CreateSubtleLabel(string.Empty, 12, WorkbenchAmber);
+        _wbWarningLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        warnCol.AddChild(_wbWarningLabel);
+        col.AddChild(_wbWarningBanner);
+
+        // 1. FRAME
+        col.AddChild(CreateComponentRow(
+            "1. FRAME",
+            out _wbFrameSpecLabel,
+            DroneComponentCatalog.Frames,
+            spec => spec.Id,
+            GetFrameButtonLabel,
+            _wbFrameButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { FrameId = id }, applyCameraDefaults: false)));
+
+        // 2. FC + ESC STACK
+        col.AddChild(CreateComponentRow(
+            "2. FC + ESC STACK",
+            out _wbStackSpecLabel,
+            DroneComponentCatalog.Stacks,
+            spec => spec.Id,
+            GetStackButtonLabel,
+            _wbStackButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { StackId = id }, applyCameraDefaults: false)));
+
+        // 3. BRUSHLESS MOTORS
+        col.AddChild(CreateComponentRow(
+            "3. BRUSHLESS MOTORS",
+            out _wbMotorSpecLabel,
+            DroneComponentCatalog.Motors,
+            spec => spec.Id,
+            GetMotorButtonLabel,
+            _wbMotorButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { MotorId = id }, applyCameraDefaults: false)));
+
+        // 4. PROPELLERS
+        col.AddChild(CreateComponentRow(
+            "4. PROPELLERS",
+            out _wbPropSpecLabel,
+            DroneComponentCatalog.Propellers,
+            spec => spec.Id,
+            GetPropButtonLabel,
+            _wbPropButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { PropId = id }, applyCameraDefaults: false)));
+
+        // 5. LIPO / LI-ION BATTERY
+        col.AddChild(CreateComponentRow(
+            "5. LIPO / LI-ION BATTERY",
+            out _wbBatterySpecLabel,
+            DroneComponentCatalog.Batteries,
+            spec => spec.Id,
+            GetBatteryButtonLabel,
+            _wbBatteryButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { BatteryId = id }, applyCameraDefaults: false)));
+
+        // 6. CAMERA & VTX
+        col.AddChild(CreateComponentRow(
+            "6. CAMERA & VTX",
+            out _wbCameraSpecLabel,
+            DroneComponentCatalog.CamerasVtx,
+            spec => spec.Id,
+            GetCameraButtonLabel,
+            _wbCameraButtons,
+            id => ApplyWorkbenchSpecChange(_workingBuildSpec with { CameraVtxId = id }, applyCameraDefaults: true)));
+
+        return scroll;
+    }
+
+    private static PanelContainer CreateWorkbenchMetricCell(string caption, out Label valueLabel)
+    {
+        var cell = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        cell.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceCard, BmwMotorsportStyle.BorderStrong, 1, 8, 3));
+
+        var vbox = new VBoxContainer();
+        vbox.AddThemeConstantOverride("separation", 1);
+        cell.AddChild(vbox);
+
+        valueLabel = BmwMotorsportStyle.CreateMonoLabel("--", 14, BmwMotorsportStyle.InkWhite);
+        valueLabel.ClipText = true;
+        vbox.AddChild(valueLabel);
+
+        var cap = BmwMotorsportStyle.CreateHeadingLabel(caption, 10, BmwMotorsportStyle.MutedText);
+        cap.ClipText = true;
+        vbox.AddChild(cap);
+
+        return cell;
+    }
+
+    private static PanelContainer CreateComponentRow<TSpec>(
+        string categoryLabel,
+        out Label specReadoutLabel,
+        IReadOnlyList<TSpec> items,
+        Func<TSpec, string> idSelector,
+        Func<TSpec, string> labelSelector,
+        List<(string Id, Button Btn)> buttonRegistry,
+        Action<string> onSelect)
+    {
+        var card = new PanelContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        card.AddThemeStyleboxOverride(
+            "panel",
+            BmwMotorsportStyle.CreateFlatBox(BmwMotorsportStyle.SurfaceSoft, BmwMotorsportStyle.BorderStrong, 1, 8, 3));
+
+        var rowCol = new VBoxContainer();
+        rowCol.AddThemeConstantOverride("separation", 2);
+        card.AddChild(rowCol);
+
+        var headerRow = new HBoxContainer();
+        headerRow.AddThemeConstantOverride("separation", 10);
+        rowCol.AddChild(headerRow);
+
+        var catLbl = BmwMotorsportStyle.CreateHeadingLabel(categoryLabel, 11, BmwMotorsportStyle.InkWhite);
+        headerRow.AddChild(catLbl);
+
+        specReadoutLabel = BmwMotorsportStyle.CreateMonoLabel(string.Empty, 11, BmwMotorsportStyle.BodyText, HorizontalAlignment.Right);
+        specReadoutLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        specReadoutLabel.ClipText = true;
+        headerRow.AddChild(specReadoutLabel);
+
+        var btnRow = new HBoxContainer();
+        btnRow.AddThemeConstantOverride("separation", 6);
+        rowCol.AddChild(btnRow);
+
+        foreach (TSpec item in items)
+        {
+            string capturedId = idSelector(item);
+            string displayLabel = labelSelector(item);
+            Button chip = BmwMotorsportStyle.CreateSelectableChip(
+                displayLabel,
+                selected: false,
+                () => onSelect(capturedId),
+                24f);
+            chip.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            chip.AddThemeFontSizeOverride("font_size", 11);
+            chip.ClipText = true;
+            buttonRegistry.Add((capturedId, chip));
+            btnRow.AddChild(chip);
+        }
+
+        return card;
+    }
+
+    private static string GetFrameButtonLabel(DroneFrameSpec spec) => spec.Id switch
+    {
+        DroneComponentCatalog.FrameFreestyle5InId => "5\" Freestyle",
+        DroneComponentCatalog.FrameRace5InId => "5\" Race",
+        DroneComponentCatalog.FrameCinewhoop35InId => "3.5\" Cinewhoop",
+        DroneComponentCatalog.FrameLongRange7InId => "7\" Long-Range",
+        _ => spec.ShortName,
+    };
+
+    private static string GetStackButtonLabel(FcEscStackSpec spec) => spec.Id switch
+    {
+        DroneComponentCatalog.StackF755A30x30Id => "F722 55A 30×30",
+        DroneComponentCatalog.StackH765ARaceId => "H743 65A Race",
+        DroneComponentCatalog.StackF440A20x20Id => "F405 40A 20×20",
+        _ => spec.ShortName,
+    };
+
+    private static string GetMotorButtonLabel(MotorSpec spec) => spec.ShortName;
+
+    private static string GetPropButtonLabel(PropellerSpec spec) => spec.Id switch
+    {
+        DroneComponentCatalog.Prop51433BId => "5.1×4.3×3",
+        DroneComponentCatalog.Prop51493BRaceId => "5.1×4.9×3 Race",
+        DroneComponentCatalog.Prop35255BCineId => "3.5×2.5×5 Cine",
+        DroneComponentCatalog.Prop70403BLrId => "7.0×4.0×3 LR",
+        _ => spec.ShortName,
+    };
+
+    private static string GetBatteryButtonLabel(BatterySpec spec) => spec.Id switch
+    {
+        DroneComponentCatalog.Battery6S1300Id => "6S 1300mAh",
+        DroneComponentCatalog.Battery6S1100Id => "6S 1100mAh",
+        DroneComponentCatalog.Battery4S850Id => "4S 850mAh",
+        DroneComponentCatalog.Battery6S2600LiIonId => "6S 2600mAh LR",
+        _ => spec.ShortName,
+    };
+
+    private static string GetCameraButtonLabel(CameraVtxSpec spec) => spec.Id switch
+    {
+        DroneComponentCatalog.CamAnalog1200TvlId => "Analog 1200TVL",
+        DroneComponentCatalog.CamRaceMicroId => "Race Micro Stubby",
+        DroneComponentCatalog.CamHdActionId => "Digital HD + Action",
+        _ => spec.ShortName,
+    };
 
     private Control BuildRatesTab()
     {
@@ -911,35 +1325,35 @@ public partial class TuningPanel : Control
 
         col.AddChild(BmwMotorsportStyle.CreateSectionHeader("ROLL PID GAINS"));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Roll P", 0.020f, 0.250f, 0.005f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { P = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { P = v } } }),
             out _pidRollP, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Roll I", 0.020f, 0.400f, 0.010f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { I = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { I = v } } }),
             out _pidRollI, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Roll D", 0.0002f, 0.0080f, 0.0002f, "0.0000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { D = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Roll = p.PidGains.Roll with { D = v } } }),
             out _pidRollD, out _));
 
         col.AddChild(BmwMotorsportStyle.CreateSectionHeader("PITCH PID GAINS"));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Pitch P", 0.020f, 0.250f, 0.005f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { P = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { P = v } } }),
             out _pidPitchP, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Pitch I", 0.020f, 0.400f, 0.010f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { I = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { I = v } } }),
             out _pidPitchI, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Pitch D", 0.0002f, 0.0080f, 0.0002f, "0.0000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { D = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Pitch = p.PidGains.Pitch with { D = v } } }),
             out _pidPitchD, out _));
 
         col.AddChild(BmwMotorsportStyle.CreateSectionHeader("YAW PID GAINS"));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Yaw P", 0.020f, 0.280f, 0.005f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { P = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { P = v } } }),
             out _pidYawP, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Yaw I", 0.020f, 0.400f, 0.010f, "0.000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { I = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { I = v } } }),
             out _pidYawI, out _));
         col.AddChild(BmwMotorsportStyle.CreateLabeledSlider("Yaw D", 0.0000f, 0.0040f, 0.0002f, "0.0000",
-            v => MutatePreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { D = v } } }),
+            v => MutatePidPreset(p => p with { PidGains = p.PidGains with { Yaw = p.PidGains.Yaw with { D = v } } }),
             out _pidYawD, out _));
 
         return scroll;
@@ -1033,7 +1447,7 @@ public partial class TuningPanel : Control
         return scroll;
     }
 
-    private static ScrollContainer CreateTabScroll(string tabName, out VBoxContainer content)
+    private static ScrollContainer CreateTabScroll(string tabName, out VBoxContainer content, int separation = 11, int marginV = 10)
     {
         var scroll = new ScrollContainer
         {
@@ -1049,12 +1463,12 @@ public partial class TuningPanel : Control
         };
         margin.AddThemeConstantOverride("margin_left", 10);
         margin.AddThemeConstantOverride("margin_right", 14);
-        margin.AddThemeConstantOverride("margin_top", 10);
-        margin.AddThemeConstantOverride("margin_bottom", 10);
+        margin.AddThemeConstantOverride("margin_top", marginV);
+        margin.AddThemeConstantOverride("margin_bottom", marginV);
         scroll.AddChild(margin);
 
         content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        content.AddThemeConstantOverride("separation", 11);
+        content.AddThemeConstantOverride("separation", separation);
         margin.AddChild(content);
 
         return scroll;

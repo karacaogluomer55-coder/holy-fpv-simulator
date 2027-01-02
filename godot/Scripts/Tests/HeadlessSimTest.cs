@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Godot;
 using HolyFpv.Core.Builder;
+using HolyFpv.Core.Components;
 using HolyFpv.Core.Input;
 using HolyFpv.Core.Physics;
 using HolyFpv.Core.Presets;
@@ -44,6 +45,7 @@ public partial class HeadlessSimTest : Node3D
         VerifyV3AltitudeAndOutdoorWind,
         VerifyV3ShelteredIndoorWind,
         VerifyHighSpeedWallAntiTunneling,
+        VerifyModularDroneAndRealAudio,
         Done,
     }
 
@@ -76,6 +78,14 @@ public partial class HeadlessSimTest : Node3D
     private int _wallTestImpactCount;
     private float _wallTestMinZ;
     private bool _wallTestLaunched;
+    private int _check15TickCounter;
+    private readonly Basis[] _check15InitialPropBases = new Basis[4];
+    private readonly bool[] _check15PropRotated = new bool[4];
+    private float _check15CinePitch;
+    private float _check15RacePitch;
+    private float _check15FreestylePitch;
+    private float _check15LongRangePitch;
+    private float _check15CustomMassKg;
 
     public override void _Ready()
     {
@@ -159,6 +169,12 @@ public partial class HeadlessSimTest : Node3D
         if (_phase == TestPhase.VerifyHighSpeedWallAntiTunneling)
         {
             RunVerifyHighSpeedWallAntiTunnelingPhase();
+            return;
+        }
+
+        if (_phase == TestPhase.VerifyModularDroneAndRealAudio)
+        {
+            RunVerifyModularDroneAndRealAudioPhase();
             return;
         }
 
@@ -1243,12 +1259,216 @@ public partial class HeadlessSimTest : Node3D
             return;
         }
 
-        // Restore defaults cleanly
+        // Restore defaults cleanly before Check 15
         _main.Drone.InputBridge.SetSyntheticOverride(null);
+        _main.ApplyWindPreset(WindPreset.LightBreeze);
+
+        GD.Print($"[PASS] Check 14: High-speed 45 m/s (162 km/h) wall anti-tunneling verified over 40 ticks (minZ={minZ:F3}m > -5.000m, impacts={impacts}, finalVelZ={finalVelZ:F2} m/s).");
+
+        // Check 15: Modular 3D drone assembly across all 4 stock presets + custom mixed build + real FPV audio stems
+        BeginCheck15ModularDroneAndRealAudio(_main);
+    }
+
+    private void BeginCheck15ModularDroneAndRealAudio(MainController main)
+    {
+        DroneRig drone = main.Drone;
+
+        // 1. Verify all real FPV WAV audio stems loaded cleanly in Godot
+        if (!drone.AudioEngine.UsingRealFpvSamples)
+        {
+            Fail("Check 15 FAILED: PropAudioEngine.UsingRealFpvSamples is false — expected all 7 real FPV WAV stems to load cleanly.");
+            return;
+        }
+
+        // 2. Hot-swap all 4 stock presets and verify modular assembly, 4/4 props, mass, and distinct airframe acoustics
+        QuadParameters[] stockPresets =
+        [
+            DronePresetCatalog.Freestyle5In6S,
+            DronePresetCatalog.Race5In6S,
+            DronePresetCatalog.Cinewhoop35In4S,
+            DronePresetCatalog.LongRange7In6S,
+        ];
+
+        foreach (QuadParameters preset in stockPresets)
+        {
+            drone.ApplyPreset(preset);
+
+            if (!drone.IsUsingModularAssembly || drone.AssembledComponentCount < 12)
+            {
+                Fail($"Check 15 FAILED: Stock preset '{preset.Id}' not using full modular assembly (modular={drone.IsUsingModularAssembly}, parts={drone.AssembledComponentCount}).");
+                return;
+            }
+
+            if (drone.FoundPropCount != 4)
+            {
+                Fail($"Check 15 FAILED: Stock preset '{preset.Id}' expected 4/4 Prop_* nodes, got {drone.FoundPropCount}.");
+                return;
+            }
+
+            if (MathF.Abs(drone.Mass - preset.EffectiveMassKg) > 1e-4f)
+            {
+                Fail($"Check 15 FAILED: Stock preset '{preset.Id}' mass mismatch ({drone.Mass:F4} vs {preset.EffectiveMassKg:F4}).");
+                return;
+            }
+
+            float pitchScale = drone.AudioEngine.AirframePitchScale;
+            if (string.Equals(preset.Id, DronePresetCatalog.Freestyle5In6SId, StringComparison.Ordinal))
+            {
+                _check15FreestylePitch = pitchScale;
+            }
+            else if (string.Equals(preset.Id, DronePresetCatalog.Race5In6SId, StringComparison.Ordinal))
+            {
+                _check15RacePitch = pitchScale;
+            }
+            else if (string.Equals(preset.Id, DronePresetCatalog.Cinewhoop35In4SId, StringComparison.Ordinal))
+            {
+                _check15CinePitch = pitchScale;
+            }
+            else if (string.Equals(preset.Id, DronePresetCatalog.LongRange7In6SId, StringComparison.Ordinal))
+            {
+                _check15LongRangePitch = pitchScale;
+            }
+        }
+
+        if (!(_check15CinePitch > _check15RacePitch
+            && _check15RacePitch > _check15FreestylePitch
+            && _check15FreestylePitch > _check15LongRangePitch))
+        {
+            Fail($"Check 15 FAILED: Expected distinct AirframePitchScale ordering Cinewhoop > Race > Freestyle > LongRange, got Cine={_check15CinePitch:F3}, Race={_check15RacePitch:F3}, Freestyle={_check15FreestylePitch:F3}, LongRange={_check15LongRangePitch:F3}.");
+            return;
+        }
+
+        // 3. Build a custom mixed modular drone via DroneBuildAssembler and verify assembly + 20-tick live flight
+        var customSpec = new DroneBuildSpec
+        {
+            FrameId = DroneComponentCatalog.FrameFreestyle5InId,
+            StackId = DroneComponentCatalog.StackH765ARaceId,
+            MotorId = DroneComponentCatalog.Motor22072450KvId,
+            PropId = DroneComponentCatalog.Prop51493BRaceId,
+            BatteryId = DroneComponentCatalog.Battery6S1100Id,
+            CameraVtxId = DroneComponentCatalog.CamHdActionId,
+        };
+
+        QuadParameters customQuad = DroneBuildAssembler.ApplyBuildToQuad(DronePresetCatalog.Freestyle5In6S, customSpec);
+        drone.ApplyPreset(customQuad);
+
+        if (!drone.IsUsingModularAssembly || drone.AssembledComponentCount < 12)
+        {
+            Fail($"Check 15 FAILED: Custom modular build failed to assemble (modular={drone.IsUsingModularAssembly}, parts={drone.AssembledComponentCount}).");
+            return;
+        }
+
+        if (drone.FoundPropCount != 4)
+        {
+            Fail($"Check 15 FAILED: Custom modular build expected 4/4 Prop_* nodes, got {drone.FoundPropCount}.");
+            return;
+        }
+
+        if (MathF.Abs(drone.Mass - customQuad.EffectiveMassKg) > 1e-4f)
+        {
+            Fail($"Check 15 FAILED: Custom modular build mass mismatch (drone={drone.Mass:F4} kg vs spec={customQuad.EffectiveMassKg:F4} kg).");
+            return;
+        }
+
+        _check15CustomMassKg = customQuad.EffectiveMassKg;
+
+        for (int i = 0; i < 4; i++)
+        {
+            Node3D? propNode = drone.PropNodes[i];
+            if (propNode is null || !GodotObject.IsInstanceValid(propNode))
+            {
+                Fail($"Check 15 FAILED: Custom modular build PropNodes[{i}] is null or invalid.");
+                return;
+            }
+
+            _check15InitialPropBases[i] = propNode.Basis;
+            _check15PropRotated[i] = false;
+        }
+
+        main.ApplyWindPreset(WindPreset.Calm);
+        drone.DamageEnabled = false;
+        drone.ResetToSpawn(new Transform3D(Basis.Identity, new Vector3(0f, 6.0f, 16.0f)));
+        drone.InputBridge.SetSyntheticOverride(new StickCommand(
+            Throttle: 0.55f,
+            Roll: 0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            ArmSwitch: true,
+            RequestedFlightMode: FlightMode.Angle));
+
+        _check15TickCounter = 0;
+        _phase = TestPhase.VerifyModularDroneAndRealAudio;
+    }
+
+    private void RunVerifyModularDroneAndRealAudioPhase()
+    {
+        if (_main is null)
+        {
+            return;
+        }
+
+        DroneRig drone = _main.Drone;
+        _check15TickCounter++;
+
+        if (!float.IsFinite(drone.GlobalPosition.X)
+            || !float.IsFinite(drone.GlobalPosition.Y)
+            || !float.IsFinite(drone.GlobalPosition.Z)
+            || !float.IsFinite(drone.LinearVelocity.LengthSquared())
+            || !float.IsFinite(drone.AngularVelocity.LengthSquared()))
+        {
+            Fail($"Check 15 FAILED: Non-finite pose or velocity on custom modular flight tick {_check15TickCounter}.");
+            return;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            Node3D? propNode = drone.PropNodes[i];
+            if (propNode is not null && GodotObject.IsInstanceValid(propNode))
+            {
+                if (propNode.Basis.X.DistanceTo(_check15InitialPropBases[i].X) > 1e-3f)
+                {
+                    _check15PropRotated[i] = true;
+                }
+            }
+        }
+
+        if (_check15TickCounter < 20)
+        {
+            return;
+        }
+
+        FlightState tel = drone.CurrentTelemetry;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!float.IsFinite(tel.MotorRpms[i]) || tel.MotorRpms[i] < 2000f)
+            {
+                Fail($"Check 15 FAILED: Custom modular build motor {i} RPM too low after 20 ticks ({tel.MotorRpms[i]:F1}).");
+                return;
+            }
+
+            if (!_check15PropRotated[i])
+            {
+                Fail($"Check 15 FAILED: Custom modular build PropNodes[{i}] did not visibly rotate during 20 flight ticks.");
+                return;
+            }
+        }
+
+        if (drone.GlobalBasis.Y.Y < 0.85f)
+        {
+            Fail($"Check 15 FAILED: Custom modular build unstable during 20-tick Angle hover (up.Y={drone.GlobalBasis.Y.Y:F3}).");
+            return;
+        }
+
+        // Restore canonical Freestyle5In6S stock preset & defaults cleanly
+        drone.InputBridge.SetSyntheticOverride(null);
+        drone.ApplyPreset(DronePresetCatalog.Freestyle5In6S);
         _main.ApplyWindPreset(WindPreset.LightBreeze);
         _main.ReturnToMainMenu();
 
-        GD.Print($"[PASS] Check 14: High-speed 45 m/s (162 km/h) wall anti-tunneling verified over 40 ticks (minZ={minZ:F3}m > -5.000m, impacts={impacts}, finalVelZ={finalVelZ:F2} m/s).");
+        GD.Print(
+            $"[PASS] Check 15: Modular 3D assembly verified across all 4 stock presets (4/4 props, 12 parts, " +
+            $"AirframePitchScale Cine={_check15CinePitch:F3} > Race={_check15RacePitch:F3} > Freestyle={_check15FreestylePitch:F3} > LongRange={_check15LongRangePitch:F3}), " +
+            $"custom mixed build ({_check15CustomMassKg:F3} kg) flew 20 stable ticks with all 4 props spinning, and PropAudioEngine.UsingRealFpvSamples==true.");
 
         _main.QueueFree();
         _main = null;

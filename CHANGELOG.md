@@ -2,6 +2,35 @@
 
 All notable changes to **HOLY FPV** are documented in this file.
 
+## [4.0.0] — 2027-01-02
+
+### Added
+- **True Component-Level Modular 3D Drone Architecture (`23` Blender 5.3 Hardware Parts):**
+  - Replaced monolithic stock airframes with live 12-mount component assembly (`ModularDroneAssembler.cs` + `tools/blender/build_drone_components.py`), expanding the 3D asset library to **54 `.glb` models** (`31` world/legacy + `23` modular drone hardware components).
+  - **4 Carbon Frames:** `5" Freestyle`, `5" Race`, `3.5" Cinewhoop`, and **`7" Deadcat Long-Range`**.
+  - **3 Detailed FC + 4-in-1 ESC Electronic Stacks:** Visible STM32/H7 MCU, gyro IC, USB-C port, gold solder pads, MOSFET banks, capacitor, and yellow XT60 (`F722 55A 30×30`, `H743 65A Race`, `F405 40A 20×20`).
+  - **5 Brushless Motors:** Slotted CNC aluminum bells with visible wound copper stator coils (`2207 1950KV`, `2306 1750KV`, `2207 2450KV`, `1404 3800KV`, `2806.5 1300KV`).
+  - **4 Twisted Propellers:** `5.1×4.3×3`, `5.1×4.9×3 Race`, `3.5×2.5×5 Cine`, and `7.0×4.0×3 LR` (CW/CCW handedness).
+  - **4 LiPo / Li-Ion Battery Packs:** Wrapped packs with velcro straps (`6S 1300mAh`, `6S 1100mAh`, `4S 850mAh`, `6S 2600mAh Li-Ion`).
+  - **3 FPV Camera & VTX Modules:** `Analog 1200TVL` (Lollipop), `Race Micro Stubby`, and `Digital HD + 4K Action Cam`.
+- **Interactive Custom Drone Workbench (`GARAGE & WORKBENCH`) & 4th Stock Quad (`7" Long-Range 6S`):**
+  - Pure-C# `DroneComponentCatalog` & `DroneBuildAssembler` (`src/HolyFpv.Core/Components/`) physically derive `MassKg`, inertia tensor, `MaxThrustPerMotorN`, `MotorKv`, prop diameter, battery sag, and PID D-term cutoff from selected hardware.
+  - Live 3D hardware swapping with close-up inspection orbit, engineering telemetry readout (`AUW`, `TWR`, `Hover %`, `Est. Flight`, `KV / Prop`), automatic hardware compatibility warnings, and persistent JSON custom builds.
+  - Added 4th stock airframe: **`7" Long-Range 6S`** (`783 g` AUW, `7.6:1` TWR, `2806.5 1300KV`, `7.0"` props, `6S 2600 mAh` Li-Ion, `22° / 118°` camera).
+- **Real FPV Drone Audio Engine (`PropAudioEngine.cs` + `THIRD_PARTY_AUDIO_LICENSES.md`):**
+  - Upgraded audio playback with **7 real 44.1 kHz 16-bit stereo FPV `.wav` stems** prepared via `tools/audio/prepare_fpv_audio.py`: real **CC BY 4.0** 5" & 7" FPV recordings (Ralf Saarmets) and **CC0 Public Domain** quadrotor/impact recordings (Joseph SARDIN / BigSoundBank) for idle, cruise, high-KV scream, propwash buffeting, and carbon impact, plus authentic 4-motor-bell `BLHeli_32` arm/disarm startup tones.
+  - Dynamically crossfaded by 4-motor RPM, motor spread, and airframe KV / prop diameter acoustic scaling.
+
+### Quality, Verification & Standalone Benchmarks
+- Expanded automated verification to **237/237 xUnit core tests** (`0` warnings, `0` errors), **96 GLB colliders / 150 PBR surfaces / 14/14 unobstructed Bando gates** (`MapClearanceVerify`), and **15/15 `HeadlessSimTest.tscn` checks** (including Check #14 `45 m/s` / `162 km/h` wall anti-tunneling and Check #15 Modular 3D 12-part assembly across 4 stock + custom mixed build + real FPV WAV audio stems).
+- **Verified Standalone Radeon Vega 8 iGPU Benchmarks** (AMD Ryzen 7 7730U · `1280×720` · Forward+ Vulkan · VSync OFF):
+  - `Medium (Native 100%)`: **130.6 FPS** (`96.0` 1% low · `6.36 ms` GPU · `389` draws)
+  - `High (Default, Native 100%)`: **100.3 FPS** (`89.8` 1% low · `61.7` Min FPS · `8.56 ms` GPU · `0.88 ms` Physics · `389` draws)
+  - `High (AMD FSR 80%)`: **112.8 FPS** (`91.2` 1% low · `7.26 ms` GPU · `389` draws)
+  - `Ultra (SDFGI + 2× MSAA)`: **40.1 FPS** (`21.4` 1% low · `23.70 ms` GPU · `601` draws)
+
+---
+
 ## [3.2.0] — 2027-01-02
 
 ### Fixed

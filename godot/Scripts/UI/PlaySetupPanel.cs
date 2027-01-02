@@ -94,7 +94,7 @@ public partial class PlaySetupPanel : Control
         string tag = activePreset.IsStock ? "STOCK" : "CUSTOM";
         _quadSpecsLabel!.Text = string.Create(
             CultureInfo.InvariantCulture,
-            $"{tag}   ·   {activePreset.ThrustToWeightRatio:0.0}:1 TWR   ·   {(activePreset.EffectiveMassKg * 1000f):0}G   ·   {activePreset.CameraUptiltDeg:0}° TILT");
+            $"{tag}  ·  {(activePreset.EffectiveMassKg * 1000f):0}G  ·  {activePreset.ThrustToWeightRatio:0.1}:1 TWR  ·  {activePreset.CellCount}S {activePreset.BatteryCapacityMah:0}mAh  ·  {activePreset.MotorKv:0}KV  ·  {activePreset.CameraUptiltDeg:0}° TILT");
 
         SyncSelections();
     }
@@ -401,7 +401,9 @@ public partial class PlaySetupPanel : Control
 
         _quadNameLabel = BmwMotorsportStyle.CreateHeadingLabel("5\" FREESTYLE 6S", 15, BmwMotorsportStyle.InkWhite);
         _quadNameLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _quadSpecsLabel = BmwMotorsportStyle.CreateMonoLabel("STOCK   ·   7.2:1 TWR   ·   650G   ·   25° TILT", 12, BmwMotorsportStyle.BodyText, HorizontalAlignment.Center);
+        _quadNameLabel.ClipText = true;
+        _quadSpecsLabel = BmwMotorsportStyle.CreateMonoLabel("STOCK  ·  650G  ·  7.2:1 TWR  ·  6S 1300mAh  ·  1950KV  ·  25° TILT", 12, BmwMotorsportStyle.BodyText, HorizontalAlignment.Center);
+        _quadSpecsLabel.ClipText = true;
         quadCenter.AddChild(_quadNameLabel);
         quadCenter.AddChild(_quadSpecsLabel);
 
