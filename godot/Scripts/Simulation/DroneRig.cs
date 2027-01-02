@@ -52,6 +52,19 @@ public partial class DroneRig : RigidBody3D
     private const float IndoorShelterFactor = 0.90f;
     private const float ShelterSmoothTauSec = 0.25f;
 
+    private const float SweepMinSpeedSq = 25.0f; // > 5 m/s
+    private const float SweepLookaheadScale = 1.35f;
+    private const float SweepClosingSpeedThresholdMps = 0.5f;
+    private const float SweepSafeBackoffFraction = 0.02f;
+    private const float SweepSurfaceClearanceM = 0.015f;
+    private const float SweepTangentDamping = 0.88f;
+    private const float SweepAngularDamping = 0.75f;
+    private const float SweepMarginM = 0.01f;
+    private const float SweepRadius5InM = 0.105f;
+    private const float SweepRadiusCinewhoopM = 0.085f;
+    private const float DroneColliderMarginM = 0.015f;
+    private const float ContactDeepInwardSpeedThresholdMps = 0.5f;
+
     private static readonly string[] PropNodeNames = ["Prop_FL", "Prop_FR", "Prop_RL", "Prop_RR"];
 
     private readonly QuadPhysicsStepper _stepper = new();
@@ -90,6 +103,13 @@ public partial class DroneRig : RigidBody3D
     private PhysicsRayQueryParameters3D? _vtxRayQuery;
     private PhysicsRayQueryParameters3D? _groundRayQuery;
     private PhysicsRayQueryParameters3D? _shelterRayQuery;
+    private SphereShape3D? _sweepShape;
+    private PhysicsShapeQueryParameters3D? _sweepQuery;
+    private PhysicsCastMotionResult3D? _sweepMotionResult;
+    private PhysicsGetRestInfoResult3D? _sweepRestResult;
+    private PhysicsRayQueryParameters3D? _antiTunnelRayQuery;
+    private PhysicsIntersectRayResult3D? _antiTunnelRayResult;
+    private float _sweepRadiusM = SweepRadius5InM;
     private bool _hasSpawnTransform;
     private float _lastCameraShake;
     private float _impactCooldownSec;
@@ -204,6 +224,8 @@ public partial class DroneRig : RigidBody3D
             return;
         }
 
+        EnforceAntiTunnelingSweep(dt);
+
         Quaternion bodyQuat = GlobalBasis.Orthonormalized().GetRotationQuaternion().Normalized();
         Vector3 localAngVel = bodyQuat.Inverse() * AngularVelocity;
 
@@ -260,15 +282,17 @@ public partial class DroneRig : RigidBody3D
         float maxImpulseNs = 0f;
         Vector3 strongestLocalHit = Vector3.Zero;
         Transform3D invTransform = state.Transform.AffineInverse();
+        Vector3 activeVel = state.LinearVelocity;
+        bool projectedInwardVel = false;
 
         for (int i = 0; i < contactCount; i++)
         {
+            Vector3 normal = state.GetContactLocalNormal(i);
             Vector3 impulseVec = state.GetContactImpulse(i);
             float impulseMag = impulseVec.Length();
 
             if (impulseMag < 1e-4f)
             {
-                Vector3 normal = state.GetContactLocalNormal(i);
                 float closingSpeed = MathF.Max(0f, -_prevLinearVelocity.Dot(normal));
                 if (closingSpeed > 0.35f)
                 {
@@ -282,6 +306,25 @@ public partial class DroneRig : RigidBody3D
                 Vector3 worldHit = state.GetContactColliderPosition(i);
                 strongestLocalHit = invTransform * worldHit;
             }
+
+            // Penetration safety: if sustained high-thrust force keeps velocity pointing
+            // strongly into an active contact normal, project out the inward component so
+            // the drone slides cleanly instead of forcing through a thin trimesh face.
+            if (normal.LengthSquared() > 0.25f)
+            {
+                Vector3 unitNormal = normal.Normalized();
+                float inwardVel = activeVel.Dot(unitNormal);
+                if (inwardVel < -ContactDeepInwardSpeedThresholdMps)
+                {
+                    activeVel -= unitNormal * inwardVel;
+                    projectedInwardVel = true;
+                }
+            }
+        }
+
+        if (projectedInwardVel)
+        {
+            state.LinearVelocity = activeVel;
         }
 
         if (maxImpulseNs >= ImpactAudioThresholdNs)
@@ -428,6 +471,177 @@ public partial class DroneRig : RigidBody3D
     {
         EnsureInitialized();
         HandleImpact(impulseNs, localHitPoint, bypassCooldown: true);
+    }
+
+    private void EnforceAntiTunnelingSweep(float dt)
+    {
+        if (!IsInsideTree() || dt <= 0f)
+        {
+            return;
+        }
+
+        Vector3 vel = LinearVelocity;
+        float speedSq = vel.LengthSquared();
+        if (!float.IsFinite(speedSq) || speedSq <= SweepMinSpeedSq)
+        {
+            return;
+        }
+
+        PhysicsDirectSpaceState3D? spaceState = GetWorld3D()?.DirectSpaceState;
+        if (spaceState is null)
+        {
+            return;
+        }
+
+        global::Godot.Collections.Array<Rid> exclude = GetSelfExcludeArray();
+
+        _sweepShape ??= new SphereShape3D { Radius = _sweepRadiusM };
+        if (MathF.Abs(_sweepShape.Radius - _sweepRadiusM) > 1e-4f)
+        {
+            _sweepShape.Radius = _sweepRadiusM;
+        }
+
+        _sweepQuery ??= new PhysicsShapeQueryParameters3D
+        {
+            Shape = _sweepShape,
+            CollisionMask = 1,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            Margin = SweepMarginM,
+        };
+        _sweepMotionResult ??= new PhysicsCastMotionResult3D();
+        _sweepRestResult ??= new PhysicsGetRestInfoResult3D();
+
+        Vector3 startPos = GlobalPosition;
+        Basis basis = GlobalBasis;
+        Vector3 motion = vel * (dt * SweepLookaheadScale);
+
+        _sweepQuery.Transform = new Transform3D(basis, startPos);
+        _sweepQuery.Motion = motion;
+        _sweepQuery.Exclude = exclude;
+
+        bool hasImpact = false;
+        bool usedRayFallback = false;
+        float safeFraction = 1f;
+        Vector3 hitNormal = Vector3.Zero;
+        Vector3 hitPoint = startPos + motion;
+
+        if (spaceState.CastMotionInto(_sweepQuery, _sweepMotionResult)
+            && _sweepMotionResult.UnsafeFraction < 1.0f)
+        {
+            safeFraction = Math.Clamp(_sweepMotionResult.SafeFraction, 0f, 1f);
+            float unsafeFraction = Math.Clamp(_sweepMotionResult.UnsafeFraction, 0f, 1f);
+            float probeFraction = MathF.Min(1.0f, unsafeFraction + 0.002f);
+
+            _sweepQuery.Transform = new Transform3D(basis, startPos + (motion * probeFraction));
+            _sweepQuery.Motion = Vector3.Zero;
+
+            if (spaceState.GetRestInfoInto(_sweepQuery, _sweepRestResult))
+            {
+                Vector3 restNormal = _sweepRestResult.Normal;
+                if (restNormal.LengthSquared() > 0.25f)
+                {
+                    restNormal = restNormal.Normalized();
+                    if (-vel.Dot(restNormal) > SweepClosingSpeedThresholdMps)
+                    {
+                        hitNormal = restNormal;
+                        hitPoint = _sweepRestResult.Point;
+                        hasImpact = true;
+                    }
+                }
+            }
+        }
+
+        // Fallback center raycast catches thin single-sided faces or already-overlapping shapes
+        // that CastMotionInto ignores when starting in contact.
+        if (!hasImpact)
+        {
+            _antiTunnelRayQuery ??= new PhysicsRayQueryParameters3D
+            {
+                CollisionMask = 1,
+                CollideWithBodies = true,
+                CollideWithAreas = false,
+                HitFromInside = false,
+            };
+            _antiTunnelRayResult ??= new PhysicsIntersectRayResult3D();
+
+            _antiTunnelRayQuery.From = startPos;
+            _antiTunnelRayQuery.To = startPos + (motion * 1.25f);
+            _antiTunnelRayQuery.Exclude = exclude;
+
+            if (spaceState.IntersectRayInto(_antiTunnelRayQuery, _antiTunnelRayResult))
+            {
+                Vector3 rayNormal = _antiTunnelRayResult.Normal;
+                if (rayNormal.LengthSquared() > 0.25f)
+                {
+                    rayNormal = rayNormal.Normalized();
+                    if (rayNormal.Dot(motion) > 0f)
+                    {
+                        rayNormal = -rayNormal;
+                    }
+
+                    if (-vel.Dot(rayNormal) > SweepClosingSpeedThresholdMps)
+                    {
+                        hitNormal = rayNormal;
+                        hitPoint = _antiTunnelRayResult.Position;
+                        hasImpact = true;
+                        usedRayFallback = true;
+                    }
+                }
+            }
+        }
+
+        if (!hasImpact)
+        {
+            return;
+        }
+
+        float closingSpeed = -vel.Dot(hitNormal);
+        if (closingSpeed <= SweepClosingSpeedThresholdMps)
+        {
+            return;
+        }
+
+        Vector3 safePos;
+        if (!usedRayFallback)
+        {
+            safePos = startPos
+                + (motion * MathF.Max(0f, safeFraction - SweepSafeBackoffFraction))
+                + (hitNormal * SweepSurfaceClearanceM);
+        }
+        else
+        {
+            Vector3 velDir = vel / MathF.Sqrt(speedSq);
+            float distAlongVel = (hitPoint - startPos).Dot(velDir);
+            float clearanceAlongVel = _sweepRadiusM + SweepSurfaceClearanceM;
+            safePos = distAlongVel > clearanceAlongVel
+                ? startPos + (velDir * (distAlongVel - clearanceAlongVel))
+                : hitPoint + (hitNormal * clearanceAlongVel);
+        }
+
+        // Reflect normal velocity with carbon-frame restitution & damp tangential slide + spin spike
+        Vector3 vNormal = hitNormal * (-closingSpeed);
+        Vector3 vTangent = vel - vNormal;
+        Vector3 reflectedVel = (vTangent * SweepTangentDamping) - (vNormal * DefaultRestitution);
+        Vector3 dampedAngVel = AngularVelocity * SweepAngularDamping;
+
+        GlobalPosition = safePos;
+        LinearVelocity = reflectedVel;
+        AngularVelocity = dampedAngVel;
+
+        Rid bodyRid = GetRid();
+        if (bodyRid.IsValid)
+        {
+            PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.Transform, new Transform3D(basis, safePos));
+            PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.LinearVelocity, reflectedVel);
+            PhysicsServer3D.BodySetState(bodyRid, PhysicsServer3D.BodyState.AngularVelocity, dampedAngVel);
+        }
+
+        float impulseNs = Mass * closingSpeed * (1f + DefaultRestitution);
+        if (impulseNs >= ImpactAudioThresholdNs)
+        {
+            HandleImpact(impulseNs, ToLocal(hitPoint));
+        }
     }
 
     private void UpdateVtxSignalStep(float dt)
@@ -742,7 +956,7 @@ public partial class DroneRig : RigidBody3D
     {
         ContinuousCd = true;
         ContactMonitor = true;
-        MaxContactsReported = 8;
+        MaxContactsReported = 12;
         CanSleep = false;
         GravityScale = 1.0f;
         LinearDampMode = DampMode.Replace;
@@ -767,7 +981,11 @@ public partial class DroneRig : RigidBody3D
             _collisionShape = new CollisionShape3D
             {
                 Name = "CollisionShape3D",
-                Shape = new BoxShape3D { Size = new Vector3(0.26f, 0.08f, 0.26f) },
+                Shape = new BoxShape3D
+                {
+                    Size = new Vector3(0.26f, 0.11f, 0.26f),
+                    Margin = DroneColliderMarginM,
+                },
             };
             AddChild(_collisionShape);
         }
@@ -817,25 +1035,36 @@ public partial class DroneRig : RigidBody3D
 
     private void UpdateColliderForPreset(QuadParameters preset)
     {
+        bool isCinewhoop = preset.ArmLengthM < 0.095f ||
+            preset.Id.Contains("cinewhoop", StringComparison.OrdinalIgnoreCase);
+
+        _sweepRadiusM = isCinewhoop ? SweepRadiusCinewhoopM : SweepRadius5InM;
+        if (_sweepShape is not null)
+        {
+            _sweepShape.Radius = _sweepRadiusM;
+        }
+
         if (_collisionShape is null)
         {
             return;
         }
 
-        bool isCinewhoop = preset.ArmLengthM < 0.095f ||
-            preset.Id.Contains("cinewhoop", StringComparison.OrdinalIgnoreCase);
-
         Vector3 colliderSize = isCinewhoop
-            ? new Vector3(0.19f, 0.07f, 0.19f)
-            : new Vector3(0.26f, 0.08f, 0.26f);
+            ? new Vector3(0.19f, 0.09f, 0.19f)
+            : new Vector3(0.26f, 0.11f, 0.26f);
 
         if (_collisionShape.Shape is BoxShape3D box)
         {
             box.Size = colliderSize;
+            box.Margin = DroneColliderMarginM;
         }
         else
         {
-            _collisionShape.Shape = new BoxShape3D { Size = colliderSize };
+            _collisionShape.Shape = new BoxShape3D
+            {
+                Size = colliderSize,
+                Margin = DroneColliderMarginM,
+            };
         }
     }
 

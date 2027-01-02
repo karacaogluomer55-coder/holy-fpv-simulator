@@ -37,6 +37,9 @@ public sealed record QuadParameters
     public required RateProfile RateProfile { get; init; }
     public required PidGains PidGains { get; init; }
     public float MaxAngleDeg { get; init; } = 55f;
+    public bool AirmodeEnabled { get; init; } = true;
+    public float ThrottleMid { get; init; } = 0.35f;
+    public float ThrottleExpo { get; init; } = 0.25f;
 
     public float WeightScale { get; init; } = 1.0f;
     public float ThrustScale { get; init; } = 1.0f;

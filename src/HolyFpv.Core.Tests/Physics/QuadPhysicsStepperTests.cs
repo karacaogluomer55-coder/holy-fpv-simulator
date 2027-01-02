@@ -50,7 +50,7 @@ public sealed class QuadPhysicsStepperTests
     [Fact]
     public void HoverThrottle_BalancesGravityWithinTwoPercent()
     {
-        QuadParameters quad = DronePresetCatalog.Freestyle5In6S;
+        QuadParameters quad = DronePresetCatalog.Freestyle5In6S with { ThrottleExpo = 0f };
         var stepper = new QuadPhysicsStepper();
         FlightState state = stepper.Reset(Vector3.Zero, Quaternion.Identity, quad, requireManualArm: false);
 
@@ -448,6 +448,201 @@ public sealed class QuadPhysicsStepperTests
         Assert.True(damagedOut.UpdatedState.PropBent[0]);
         Assert.True(damagedOut.WorldThrustForce.Y < healthyOut.WorldThrustForce.Y);
         Assert.True(damagedOut.CameraShakeIntensity > healthyOut.CameraShakeIntensity);
+    }
+
+    [Fact]
+    public void PureAcro_ZeroStick_HoldsTiltedAttitudeWithZeroAutoLeveling()
+    {
+        QuadParameters quad = DronePresetCatalog.Freestyle5In6S;
+        var stepper = new QuadPhysicsStepper();
+
+        // Start tilted 45 deg roll right (-Z) & 30 deg pitch nose-up (+X)
+        Quaternion initialTilted =
+            Quaternion.CreateFromAxisAngle(Vector3.UnitX, 30f * MathF.PI / 180f)
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -45f * MathF.PI / 180f);
+        FlightState state = stepper.Reset(Vector3.Zero, initialTilted, quad, requireManualArm: false);
+
+        var zeroStickAcro = new StickCommand(
+            Throttle: 0.45f,
+            Roll: 0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            RequestedFlightMode: FlightMode.Acro);
+
+        // Hold zero stick for 1.0 second at 240 Hz (480 Hz internal substeps)
+        for (int i = 0; i < 240; i++)
+        {
+            state = stepper.Step(
+                state,
+                zeroStickAcro,
+                quad,
+                damageEnabled: false,
+                infiniteBattery: true,
+                requireManualArm: false,
+                dt: 1f / 240f,
+                substeps: 2).UpdatedState;
+        }
+
+        float dot = MathF.Abs(Quaternion.Dot(Quaternion.Normalize(initialTilted), Quaternion.Normalize(state.Orientation)));
+        float driftDeg = 2f * MathF.Acos(Math.Clamp(dot, -1f, 1f)) * (180f / MathF.PI);
+
+        Assert.Equal(FlightMode.Acro, state.FlightMode);
+        Assert.True(
+            driftDeg < 2.0f,
+            $"Expected pure Acro to hold exact 45°/30° attitude with < 2 deg drift (zero auto-leveling), actual drift={driftDeg:F2} deg.");
+    }
+
+    [Fact]
+    public void AcroTrainer_HoldsTiltAtZeroStick_AndClampsFullRollNearMaxAngle()
+    {
+        QuadParameters quad = DronePresetCatalog.Freestyle5In6S with { MaxAngleDeg = 45f };
+        var holdStepper = new QuadPhysicsStepper();
+
+        // 1) Starting tilted 30 deg (< 45 deg limit) with zero stick must NOT self-level back toward 0 deg
+        Quaternion tilted30 = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -30f * MathF.PI / 180f);
+        FlightState holdState = holdStepper.Reset(Vector3.Zero, tilted30, quad, requireManualArm: false);
+        var zeroStickTrainer = new StickCommand(
+            Throttle: 0.45f,
+            Roll: 0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            RequestedFlightMode: FlightMode.AcroTrainer);
+
+        for (int i = 0; i < 240; i++)
+        {
+            holdState = holdStepper.Step(
+                holdState,
+                zeroStickTrainer,
+                quad,
+                damageEnabled: false,
+                infiniteBattery: true,
+                requireManualArm: false,
+                dt: 1f / 240f,
+                substeps: 2).UpdatedState;
+        }
+
+        Vector3 holdUp = Vector3.Transform(Vector3.UnitY, holdState.Orientation);
+        float holdTiltDeg = MathF.Acos(Math.Clamp(holdUp.Y, -1f, 1f)) * (180f / MathF.PI);
+        Assert.Equal(FlightMode.AcroTrainer, holdState.FlightMode);
+        Assert.InRange(holdTiltDeg, 28f, 32f);
+
+        // 2) Full roll stick from level must stop cleanly near MaxAngleDeg (45 deg) without flipping over
+        var limitStepper = new QuadPhysicsStepper();
+        FlightState limitState = limitStepper.Reset(Vector3.Zero, Quaternion.Identity, quad, requireManualArm: false);
+        var fullRollTrainer = new StickCommand(
+            Throttle: 0.50f,
+            Roll: 1.0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            RequestedFlightMode: FlightMode.AcroTrainer);
+
+        float maxObservedTiltDeg = 0f;
+        for (int i = 0; i < 240; i++)
+        {
+            limitState = limitStepper.Step(
+                limitState,
+                fullRollTrainer,
+                quad,
+                damageEnabled: false,
+                infiniteBattery: true,
+                requireManualArm: false,
+                dt: 1f / 240f,
+                substeps: 2).UpdatedState;
+
+            Vector3 up = Vector3.Transform(Vector3.UnitY, limitState.Orientation);
+            float tiltDeg = MathF.Acos(Math.Clamp(up.Y, -1f, 1f)) * (180f / MathF.PI);
+            maxObservedTiltDeg = MathF.Max(maxObservedTiltDeg, tiltDeg);
+        }
+
+        Vector3 finalUp = Vector3.Transform(Vector3.UnitY, limitState.Orientation);
+        float finalTiltDeg = MathF.Acos(Math.Clamp(finalUp.Y, -1f, 1f)) * (180f / MathF.PI);
+
+        Assert.True(finalUp.Y > 0.5f, $"Expected AcroTrainer never to flip inverted, finalUp={finalUp}.");
+        Assert.InRange(finalTiltDeg, 40f, 50f);
+        Assert.True(maxObservedTiltDeg < 55f, $"Expected minimal overshoot past 45 deg limit, peak={maxObservedTiltDeg:F2} deg.");
+    }
+
+    [Fact]
+    public void Inverted3D_LowThrottleWhileInverted_ProducesUpwardWorldLiftAndInvertedClimb()
+    {
+        QuadParameters quad = DronePresetCatalog.Freestyle5In6S;
+        float gravityN = quad.EffectiveMassKg * QuadPhysicsStepper.GravityMps2;
+
+        var stepper = new QuadPhysicsStepper();
+        Quaternion inverted = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
+        FlightState state = stepper.Reset(Vector3.Zero, inverted, quad, requireManualArm: false);
+
+        // Throttle < 0.3 while inverted -> negative body thrust -> upward world thrust (+Y)
+        var invertedClimbCmd = new StickCommand(
+            Throttle: 0.20f,
+            Roll: 0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            RequestedFlightMode: FlightMode.Inverted3D);
+
+        PhysicsStepOutput lastOut = default!;
+        for (int i = 0; i < 120; i++)
+        {
+            lastOut = stepper.Step(
+                state,
+                invertedClimbCmd,
+                quad,
+                damageEnabled: false,
+                infiniteBattery: true,
+                requireManualArm: false,
+                dt: 1f / 240f,
+                substeps: 2);
+            state = lastOut.UpdatedState;
+        }
+
+        Assert.Equal(FlightMode.Inverted3D, state.FlightMode);
+        Assert.All(state.MotorNormalized, m => Assert.True(m < -0.4f, $"Expected reversed motor spin in 3D inverted climb, got {m:F3}."));
+        Assert.True(
+            lastOut.WorldThrustForce.Y > gravityN,
+            $"Expected upward world thrust ({lastOut.WorldThrustForce.Y:F2}N) > gravity ({gravityN:F2}N) while inverted.");
+        Assert.True(
+            state.LinearVelocity.Y > 1.0f && state.Position.Y > 0.2f,
+            $"Expected positive inverted climb: velY={state.LinearVelocity.Y:F2} m/s, posY={state.Position.Y:F2} m.");
+
+        // Center throttle deadband (0.50 +/- 0.04) with zero stick produces ~zero thrust
+        var deadbandStepper = new QuadPhysicsStepper();
+        FlightState deadbandState = deadbandStepper.Reset(Vector3.Zero, Quaternion.Identity, quad, requireManualArm: false);
+        PhysicsStepOutput deadbandOut = deadbandStepper.Step(
+            deadbandState,
+            new StickCommand(Throttle: 0.50f, RequestedFlightMode: FlightMode.Inverted3D),
+            quad,
+            damageEnabled: false,
+            infiniteBattery: true,
+            requireManualArm: false,
+            dt: 1f / 240f,
+            substeps: 2);
+        Assert.Equal(0f, deadbandOut.WorldThrustForce.Y, precision: 4);
+    }
+
+    [Fact]
+    public void AirmodeToggle_DisabledCutsZeroThrottlePidAuthority_EnabledPreservesFullAuthority()
+    {
+        QuadParameters quadAirmodeOn = DronePresetCatalog.Freestyle5In6S with { AirmodeEnabled = true };
+        QuadParameters quadAirmodeOff = DronePresetCatalog.Freestyle5In6S with { AirmodeEnabled = false };
+
+        var zeroThrottleRoll = new StickCommand(
+            Throttle: 0f,
+            Roll: 1.0f,
+            Pitch: 0f,
+            Yaw: 0f,
+            RequestedFlightMode: FlightMode.Acro);
+
+        PhysicsStepOutput onOut = StepWithStick(quadAirmodeOn, zeroThrottleRoll);
+        PhysicsStepOutput offOut = StepWithStick(quadAirmodeOff, zeroThrottleRoll);
+
+        Assert.True(onOut.UpdatedState.AirmodeEnabled);
+        Assert.False(offOut.UpdatedState.AirmodeEnabled);
+        Assert.True(
+            MathF.Abs(onOut.LocalTorque.Z) > 0.2f,
+            $"Expected strong zero-throttle roll torque with Airmode ON, got {onOut.LocalTorque}.");
+        Assert.True(
+            MathF.Abs(offOut.LocalTorque.Z) < 1e-4f,
+            $"Expected zero PID roll authority at 0% throttle with Airmode OFF, got {offOut.LocalTorque}.");
     }
 
     private static PhysicsStepOutput StepWithStick(QuadParameters quad, StickCommand command)

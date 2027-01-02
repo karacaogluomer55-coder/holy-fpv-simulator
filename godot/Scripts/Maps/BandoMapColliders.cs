@@ -47,6 +47,7 @@ public partial class BandoMapColliders : Node3D
     private Texture2D? _carbonRoughness;
 
     private bool _texturesLoaded;
+    private PhysicsMaterial? _solidPhysicsMaterial;
 
     private const float SmallPropVisibilityRangeEndM = 115f;
 
@@ -93,9 +94,10 @@ public partial class BandoMapColliders : Node3D
                 if (!HasExistingStaticBody(meshInstance))
                 {
                     meshInstance.CreateTrimeshCollision();
-                    ConfigureCreatedStaticBody(meshInstance);
                     created++;
                 }
+
+                ConfigureCreatedStaticBody(meshInstance);
 
                 if (!childSkipPbr)
                 {
@@ -387,8 +389,14 @@ public partial class BandoMapColliders : Node3D
         return false;
     }
 
-    private static void ConfigureCreatedStaticBody(MeshInstance3D meshInstance)
+    private void ConfigureCreatedStaticBody(MeshInstance3D meshInstance)
     {
+        _solidPhysicsMaterial ??= new PhysicsMaterial
+        {
+            Friction = 0.70f,
+            Bounce = 0.20f,
+        };
+
         foreach (Node child in meshInstance.GetChildren())
         {
             if (child is not StaticBody3D body)
@@ -398,12 +406,23 @@ public partial class BandoMapColliders : Node3D
 
             body.CollisionLayer = 1;
             body.CollisionMask = 1;
+            body.PhysicsMaterialOverride ??= _solidPhysicsMaterial;
 
             foreach (Node shapeNode in body.GetChildren())
             {
-                if (shapeNode is CollisionShape3D { Shape: ConcavePolygonShape3D concave })
+                if (shapeNode is not CollisionShape3D collisionShape)
+                {
+                    continue;
+                }
+
+                if (collisionShape.Shape is ConcavePolygonShape3D concave)
                 {
                     concave.BackfaceCollision = true;
+                    concave.Margin = 0.02f;
+                }
+                else if (collisionShape.Shape is Shape3D shape)
+                {
+                    shape.Margin = 0.02f;
                 }
             }
         }

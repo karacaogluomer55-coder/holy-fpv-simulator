@@ -192,4 +192,49 @@ public sealed class RateProfileTests
         Assert.Equal(300f, profile.ComputeDegPerSec(1.0f, ControlAxis.Roll), precision: 3);
         Assert.Equal(150f, profile.ComputeDegPerSec(0.5f, ControlAxis.Roll), precision: 3);
     }
+
+    [Theory]
+    [InlineData(0.35f, 0.0f)]
+    [InlineData(0.35f, 0.25f)]
+    [InlineData(0.50f, 0.50f)]
+    [InlineData(0.32f, 0.40f)]
+    [InlineData(0.0f, 0.60f)]
+    [InlineData(1.0f, 0.60f)]
+    public void ApplyThrottleCurve_PreservesEndpointsMidpointAndStrictMonotonicity(float mid, float expo)
+    {
+        Assert.Equal(0f, RateProfile.ApplyThrottleCurve(0f, mid, expo), precision: 5);
+        Assert.Equal(1f, RateProfile.ApplyThrottleCurve(1f, mid, expo), precision: 5);
+        Assert.Equal(mid, RateProfile.ApplyThrottleCurve(mid, mid, expo), precision: 5);
+
+        float prev = -1f;
+        for (int i = 0; i <= 100; i++)
+        {
+            float raw = i / 100f;
+            float curved = RateProfile.ApplyThrottleCurve(raw, mid, expo);
+            Assert.InRange(curved, 0f, 1f);
+            Assert.True(curved > prev, $"Expected strict monotonicity at raw={raw}: {curved} <= {prev}");
+            prev = curved;
+        }
+    }
+
+    [Fact]
+    public void ApplyThrottleCurve_HigherExpo_SoftensSlopeAroundThrottleMid_AndSanitizesBadInputs()
+    {
+        const float mid = 0.35f;
+        const float eps = 0.02f;
+
+        float linearSlope = (RateProfile.ApplyThrottleCurve(mid + eps, mid, 0f)
+            - RateProfile.ApplyThrottleCurve(mid - eps, mid, 0f)) / (2f * eps);
+        float expoSlope = (RateProfile.ApplyThrottleCurve(mid + eps, mid, 0.45f)
+            - RateProfile.ApplyThrottleCurve(mid - eps, mid, 0.45f)) / (2f * eps);
+
+        Assert.Equal(1.0f, linearSlope, precision: 3);
+        Assert.True(expoSlope < 0.65f, $"Expected softened slope around ThrottleMid, got {expoSlope:F3}.");
+
+        // Out-of-range and non-finite inputs stay clamped and finite
+        Assert.Equal(0f, RateProfile.ApplyThrottleCurve(-0.5f, mid, 0.3f), precision: 5);
+        Assert.Equal(1f, RateProfile.ApplyThrottleCurve(1.5f, mid, 0.3f), precision: 5);
+        Assert.Equal(0f, RateProfile.ApplyThrottleCurve(float.NaN, mid, 0.3f), precision: 5);
+        Assert.Equal(0.5f, RateProfile.ApplyThrottleCurve(0.5f, float.NaN, float.NaN), precision: 5);
+    }
 }

@@ -6,9 +6,10 @@ using HolyFpv.Core.Presets;
 namespace HolyFpv.Core.Physics;
 
 /// <summary>
-/// Core 480 Hz substepped quadcopter physics stepper integrating arming safety, Acro/Angle/Horizon
-/// control loops, 3-axis rate PID, Quad-X Props-In motor mixer, Turtle Mode flip logic, 4-motor
-/// propulsion, anisotropic aerodynamic drag + propwash, LiPo battery sag, and per-arm damage.
+/// Core 480 Hz substepped quadcopter physics stepper integrating arming safety, Acro/AcroTrainer/
+/// Horizon/Angle/Inverted3D control loops, 3-axis rate PID with Airmode &amp; throttle curve,
+/// Quad-X Props-In motor mixer, Turtle Mode flip logic, 4-motor propulsion, anisotropic
+/// aerodynamic drag + propwash, LiPo battery sag, and per-arm damage.
 ///
 /// Coordinate &amp; Sign Conventions (Right-handed Y-up: -Z forward, +Y up, +X right):
 ///   - Pitch stick (+1) -> nose UP   -> +X body rate / +X torque (front motors 0,1 increase; rear 2,3 decrease)
@@ -25,7 +26,11 @@ public sealed class QuadPhysicsStepper
     private const float ArmedIdleMotorFloor = 0.05f;
     private const float InvertedUpThreshold = -0.2f;
     private const float AngleLevelGainRadPerSecPerRad = 5.5f;
+    private const float AcroTrainerLimitGainRadPerSecPerRad = 8.0f;
+    private const float AcroTrainerRecoveryGainRadPerSecPerRad = 6.0f;
+    private const float AcroTrainerMaxRecoveryRateRadPerSec = 3.0f;
     private const float HorizonFullAcroDeflection = 0.85f;
+    private const float ThreeDThrottleDeadband = 0.04f;
     private const float TurtleDeadzone = 0.05f;
     private const float TurtleMaxReverseSpeed = 0.85f;
     private const float MaxAngularVelocityRadPerSec = 80f;
@@ -72,7 +77,8 @@ public sealed class QuadPhysicsStepper
             safeRot,
             Vector3.Zero,
             propwashLevel: 0f,
-            flightMode: FlightMode.Acro);
+            flightMode: FlightMode.Acro,
+            airmodeEnabled: quad.AirmodeEnabled);
     }
 
     public void ApplyCollisionImpulse(float impulseNs, Vector3 localHitPoint, bool damageEnabled)
@@ -124,10 +130,14 @@ public sealed class QuadPhysicsStepper
         bool isInverted = Vector3.Transform(Vector3.UnitY, ori).Y < InvertedUpThreshold;
 
         // Pass raw input.Throttle so NaN/Inf safely trips Betaflight pre-arm THROTTLE HIGH lockout
+        float armingThrottle = activeMode == FlightMode.Inverted3D && float.IsFinite(input.Throttle)
+            ? MathF.Abs(ComputeSigned3DThrottle(Math.Clamp(input.Throttle, 0f, 1f)))
+            : input.Throttle;
+
         ArmingStatus armStatus = _arming.Update(
             input.ArmSwitch,
             input.TurtleSwitch,
-            input.Throttle,
+            armingThrottle,
             requireManualArm,
             isInverted);
 
@@ -142,7 +152,8 @@ public sealed class QuadPhysicsStepper
                 activeMode,
                 damageEnabled,
                 groundEffectFactor: baseGroundEffect,
-                ambientWindWorld: safeWindWorld);
+                ambientWindWorld: safeWindWorld,
+                airmodeEnabled: quad.AirmodeEnabled);
             return new PhysicsStepOutput(
                 WorldForce: Vector3.Zero,
                 GravityForceWorld: gravityWorld,
@@ -157,7 +168,13 @@ public sealed class QuadPhysicsStepper
         int clampedSubsteps = Math.Clamp(substeps, MinSubsteps, MaxSubsteps);
         float subDt = clampedDt / clampedSubsteps;
 
-        float throttle = SanitizeClamped(input.Throttle, 0f, 1f);
+        float rawThrottle = SanitizeClamped(input.Throttle, 0f, 1f);
+        float curvedThrottle = activeMode == FlightMode.Inverted3D
+            ? 0f
+            : RateProfile.ApplyThrottleCurve(rawThrottle, quad.ThrottleMid, quad.ThrottleExpo);
+        float signed3DThrottle = activeMode == FlightMode.Inverted3D
+            ? ComputeSigned3DThrottle(rawThrottle)
+            : 0f;
         float rollStick = SanitizeClamped(input.Roll, -1f, 1f);
         float pitchStick = SanitizeClamped(input.Pitch, -1f, 1f);
         float yawStick = SanitizeClamped(input.Yaw, -1f, 1f);
@@ -202,14 +219,28 @@ public sealed class QuadPhysicsStepper
                     ori,
                     quad);
 
-                Vector3 pidOutput = _pid!.Update(
-                    targetRates,
-                    angVelLocal,
-                    throttle,
-                    airmodeEnabled: true,
-                    subDt);
+                if (activeMode == FlightMode.Inverted3D)
+                {
+                    Vector3 pidOutput = _pid!.Update(
+                        targetRates,
+                        angVelLocal,
+                        MathF.Abs(signed3DThrottle),
+                        airmodeEnabled: quad.AirmodeEnabled,
+                        subDt);
 
-                MixQuadXMotors(throttle, pidOutput, motorTargets);
+                    MixQuadX3DMotors(signed3DThrottle, pidOutput, motorTargets);
+                }
+                else
+                {
+                    Vector3 pidOutput = _pid!.Update(
+                        targetRates,
+                        angVelLocal,
+                        curvedThrottle,
+                        airmodeEnabled: quad.AirmodeEnabled,
+                        subDt);
+
+                    MixQuadXMotors(curvedThrottle, pidOutput, motorTargets);
+                }
             }
 
             // Update battery sag based on current motor speeds
@@ -314,7 +345,8 @@ public sealed class QuadPhysicsStepper
             activeMode,
             damageEnabled,
             groundEffectFactor: lastGroundEffect,
-            ambientWindWorld: safeWindWorld);
+            ambientWindWorld: safeWindWorld,
+            airmodeEnabled: quad.AirmodeEnabled);
 
         return new PhysicsStepOutput(
             WorldForce: avgWorldForce,
@@ -345,17 +377,50 @@ public sealed class QuadPhysicsStepper
         float acroYaw = -rates.ComputeRadPerSec(yawStick, ControlAxis.Yaw);
         float acroRollZ = -rates.ComputeRadPerSec(rollStick, ControlAxis.Roll);
 
-        if (mode == FlightMode.Acro)
+        if (mode == FlightMode.Acro || mode == FlightMode.Inverted3D)
         {
             return new Vector3(acroPitch, acroYaw, acroRollZ);
         }
 
         // World up (+Y) expressed in body-local frame
         Vector3 worldUpInBody = Vector3.Transform(Vector3.UnitY, Quaternion.Conjugate(orientation));
+        float maxAngleRad = Math.Clamp(quad.MaxAngleDeg, 5f, 85f) * DegToRad;
+
+        if (mode == FlightMode.AcroTrainer)
+        {
+            float sinTilt = MathF.Sqrt((worldUpInBody.X * worldUpInBody.X) + (worldUpInBody.Z * worldUpInBody.Z));
+            if (sinTilt > 1e-4f)
+            {
+                float totalTiltRad = MathF.Acos(Math.Clamp(worldUpInBody.Y, -1f, 1f));
+                float marginRad = maxAngleRad - totalTiltRad;
+
+                // Instantaneous outward tilt rate in (pitch_X, roll_Z) rate space:
+                // d(worldUpInBody.Y)/dt = omega_x * u_z - omega_z * u_x
+                // => d(tilt)/dt = (-u_z * omega_x + u_x * omega_z) / sin(tilt)
+                float gx = -worldUpInBody.Z / sinTilt;
+                float gz = worldUpInBody.X / sinTilt;
+                float outwardRate = (acroPitch * gx) + (acroRollZ * gz);
+
+                // Never self-level toward 0° when within maxAngleRad; only clamp outward rate
+                // approaching the ceiling (and softly recover back to maxAngleRad if inertia overshoots).
+                float maxOutwardRate = marginRad >= 0f
+                    ? marginRad * AcroTrainerLimitGainRadPerSecPerRad
+                    : MathF.Max(-AcroTrainerMaxRecoveryRateRadPerSec, marginRad * AcroTrainerRecoveryGainRadPerSecPerRad);
+
+                if (outwardRate > maxOutwardRate)
+                {
+                    float delta = maxOutwardRate - outwardRate;
+                    acroPitch += delta * gx;
+                    acroRollZ += delta * gz;
+                }
+            }
+
+            return new Vector3(acroPitch, acroYaw, acroRollZ);
+        }
+
         float currentPitchRad = MathF.Atan2(-worldUpInBody.Z, worldUpInBody.Y);
         float currentRollZRad = MathF.Atan2(worldUpInBody.X, worldUpInBody.Y);
 
-        float maxAngleRad = Math.Clamp(quad.MaxAngleDeg, 5f, 85f) * DegToRad;
         float targetPitchRad = pitchStick * maxAngleRad;
         float targetRollZRad = -rollStick * maxAngleRad;
 
@@ -378,6 +443,80 @@ public sealed class QuadPhysicsStepper
         float horizonPitch = anglePitchRate + ((acroPitch - anglePitchRate) * acroBlend);
         float horizonRollZ = angleRollZRate + ((acroRollZ - angleRollZRate) * acroBlend);
         return new Vector3(horizonPitch, acroYaw, horizonRollZ);
+    }
+
+    private static float ComputeSigned3DThrottle(float rawThrottle)
+    {
+        float delta = rawThrottle - 0.5f;
+        float absDelta = MathF.Abs(delta);
+        if (absDelta <= ThreeDThrottleDeadband)
+        {
+            return 0f;
+        }
+
+        float span = 0.5f - ThreeDThrottleDeadband;
+        float magnitude = Math.Clamp((absDelta - ThreeDThrottleDeadband) / span, 0f, 1f);
+        return MathF.CopySign(magnitude, delta);
+    }
+
+    private static void MixQuadX3DMotors(float signedThrottle, Vector3 pidCmd, Span<float> targets)
+    {
+        float baseThrottle = signedThrottle > 0f
+            ? Math.Clamp(signedThrottle, ArmedIdleMotorFloor, 1f)
+            : signedThrottle < 0f
+                ? Math.Clamp(signedThrottle, -1f, -ArmedIdleMotorFloor)
+                : 0f;
+
+        // Same orthogonal Quad-X signs work identically across [-1, +1] because signedThrust = m * |m|
+        // has strictly positive derivative d(m|m|)/dm = 2|m| >= 0 on both thrust sides.
+        float d0 = pidCmd.X - pidCmd.Z + pidCmd.Y;
+        float d1 = pidCmd.X + pidCmd.Z - pidCmd.Y;
+        float d2 = -pidCmd.X - pidCmd.Z - pidCmd.Y;
+        float d3 = -pidCmd.X + pidCmd.Z + pidCmd.Y;
+
+        float minD = MathF.Min(MathF.Min(d0, d1), MathF.Min(d2, d3));
+        float maxD = MathF.Max(MathF.Max(d0, d1), MathF.Max(d2, d3));
+        float span = maxD - minD;
+        const float availableRange = 2f;
+
+        if (span > availableRange && span > 1e-6f)
+        {
+            float scale = availableRange / span;
+            d0 *= scale;
+            d1 *= scale;
+            d2 *= scale;
+            d3 *= scale;
+        }
+
+        targets[0] = baseThrottle + d0;
+        targets[1] = baseThrottle + d1;
+        targets[2] = baseThrottle + d2;
+        targets[3] = baseThrottle + d3;
+
+        float minM = MathF.Min(MathF.Min(targets[0], targets[1]), MathF.Min(targets[2], targets[3]));
+        float maxM = MathF.Max(MathF.Max(targets[0], targets[1]), MathF.Max(targets[2], targets[3]));
+
+        if (maxM > 1f)
+        {
+            float shift = maxM - 1f;
+            for (int i = 0; i < MotorModel.MotorCount; i++)
+            {
+                targets[i] -= shift;
+            }
+        }
+        else if (minM < -1f)
+        {
+            float shift = -1f - minM;
+            for (int i = 0; i < MotorModel.MotorCount; i++)
+            {
+                targets[i] += shift;
+            }
+        }
+
+        for (int i = 0; i < MotorModel.MotorCount; i++)
+        {
+            targets[i] = Math.Clamp(targets[i], -1f, 1f);
+        }
     }
 
     private static void MixQuadXMotors(float throttle, Vector3 pidCmd, Span<float> targets)
@@ -488,7 +627,8 @@ public sealed class QuadPhysicsStepper
         FlightMode flightMode,
         bool damageEnabled = true,
         float groundEffectFactor = 1.0f,
-        Vector3 ambientWindWorld = default)
+        Vector3 ambientWindWorld = default,
+        bool airmodeEnabled = true)
     {
         var rpms = new float[MotorModel.MotorCount];
         var normalized = new float[MotorModel.MotorCount];
@@ -526,6 +666,7 @@ public sealed class QuadPhysicsStepper
             IsTurtleActive = _arming.Current.IsTurtleActive,
             PreArmBlockedReason = _arming.Current.PreArmBlockedReason,
             FlightMode = flightMode,
+            AirmodeEnabled = airmodeEnabled,
             MotorEfficiency = efficiency,
             PropBent = propBent,
             MotorBroken = motorBroken,
